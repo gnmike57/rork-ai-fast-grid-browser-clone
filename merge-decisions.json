@@ -125,8 +125,8 @@
     },
     {
       "path": "ios/FastBrowserv4/Core/JavaScriptInjectionService.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/DesignSystem/ActionDock.swift",
@@ -230,13 +230,13 @@
     },
     {
       "path": "ios/FastBrowserv4/Features/Automation/PageRoutine.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Automation/SuccessJudgeEngine.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "line-superset"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Browsing/Bookmark.swift",
@@ -260,13 +260,13 @@
     },
     {
       "path": "ios/FastBrowserv4/Features/Browsing/BrowserView+RunOverlays.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Browsing/BrowserViewModel.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Browsing/BrowsingHistoryEntry.swift",
@@ -320,8 +320,8 @@
     },
     {
       "path": "ios/FastBrowserv4/Features/Browsing/PageSettleService.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Browsing/WebViewConfigurationFactory.swift",
@@ -420,8 +420,8 @@
     },
     {
       "path": "ios/FastBrowserv4/Features/Runs/QueuePillView.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Runs/ResultDetailView.swift",
@@ -445,13 +445,13 @@
     },
     {
       "path": "ios/FastBrowserv4/Features/Runs/RunStatusStyle.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Runs/ScreenshotOCRService.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Runs/ScreenshotStorage.swift",
@@ -470,8 +470,8 @@
     },
     {
       "path": "ios/FastBrowserv4/Features/Settings/AppSettingsView.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Settings/SiteSetting.swift",
@@ -495,8 +495,8 @@
     },
     {
       "path": "ios/FastBrowserv4/Features/Settings/SettingsKey.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "line-superset"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Vault/CredentialDetailView.swift",
@@ -550,8 +550,8 @@
     },
     {
       "path": "ios/FastBrowserv4/Features/Windows/DualSiteSplitPattern.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Vault/PasswordGeneratorService.swift",
@@ -600,13 +600,13 @@
     },
     {
       "path": "ios/FastBrowserv4/Features/Windows/QuadBrowserView.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Windows/QuadController+DualSite.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Windows/QuadController+InstantFill.swift",
@@ -620,18 +620,18 @@
     },
     {
       "path": "ios/FastBrowserv4/Features/Windows/QuadController.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Windows/QuadSession.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Windows/QuadSummaryBarView.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Windows/ReplayDeckRail.swift",
@@ -695,8 +695,8 @@
     },
     {
       "path": "ios/FastBrowserv4/Features/Windows/WindowGridSize.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4/Features/Windows/WindowLeakCheckEvaluator.swift",
@@ -715,13 +715,13 @@
     },
     {
       "path": "ios/FastBrowserv4Tests/CardAutofillTests.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "line-superset"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4Tests/CockpitRegressionTests.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "line-superset"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4Tests/FollowLeaderLayoutTests.swift",
@@ -735,8 +735,8 @@
     },
     {
       "path": "ios/FastBrowserv4Tests/AuditFixTests2.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "line-superset"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4Tests/AuditFixTests.swift",
@@ -745,13 +745,13 @@
     },
     {
       "path": "ios/FastBrowserv4Tests/InstantFillTests.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "rank(recency>comprehensiveness>refinement)"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4Tests/LayoutFollowFixTests.swift",
-      "source": "backup:v46f3c648p1e7o55vxk5w",
-      "reason": "line-superset"
+      "source": "union:v46f+t8ip",
+      "reason": "3-way union merge (ancestor=pre-consolidation repo; structure-validated)"
     },
     {
       "path": "ios/FastBrowserv4Tests/RunSafetyTests.swift",
@@ -797,6 +797,356 @@
       "path": "rork.json",
       "source": "backup:v46f3c648p1e7o55vxk5w",
       "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Config.swift",
+      "source": "repo:pre-consolidation",
+      "reason": "unique file restored from provenance tag"
     }
-  ]
+  ],
+  "unionMerge": {
+    "generatedAt": "2026-11-28T11:15:54.129Z",
+    "sources": [
+      "backup:v46f3c648p1e7o55vxk5w",
+      "backup:t8ips60emfbc0xbxvauua",
+      "repo:pre-consolidation(rork-ai-fast-grid-browser-clone)"
+    ],
+    "excludedAsDifferentApp": "rork-ai-grid-fill-clone-clone (app \"AI RECIPE FILL\", only 4 generic paths shared)",
+    "preservedAlternative": "rork-grid-multi-browserios-t8ips60e (full t8ip snapshot)",
+    "files": 156,
+    "perFile": [
+      {
+        "path": "ios/FastBrowserv4/Core/JavaScriptInjectionService.swift",
+        "blocks": 10,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 1389,
+        "vLines": 1389,
+        "tLines": 1197,
+        "balanced": true,
+        "dup": 78,
+        "missingV": [],
+        "missingT": [
+          "var:send",
+          "var:quick"
+        ]
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Automation/PageRoutine.swift",
+        "blocks": 2,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 140,
+        "vLines": 140,
+        "tLines": 140,
+        "balanced": true,
+        "dup": 0,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Automation/SuccessJudgeEngine.swift",
+        "blocks": 1,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 556,
+        "vLines": 556,
+        "tLines": 527,
+        "balanced": true,
+        "dup": 7,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Browsing/BrowserView+RunOverlays.swift",
+        "blocks": 7,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 209,
+        "vLines": 209,
+        "tLines": 195,
+        "balanced": true,
+        "dup": 0,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Browsing/BrowserViewModel.swift",
+        "blocks": 20,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 16,
+        "lines": 2979,
+        "vLines": 2977,
+        "tLines": 2773,
+        "balanced": true,
+        "dup": 91,
+        "missingV": [],
+        "missingT": [
+          "let:detectRaw",
+          "let:flag"
+        ]
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Browsing/PageSettleService.swift",
+        "blocks": 2,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 54,
+        "vLines": 54,
+        "tLines": 52,
+        "balanced": true,
+        "dup": 0,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Runs/QueuePillView.swift",
+        "blocks": 5,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 395,
+        "vLines": 395,
+        "tLines": 333,
+        "balanced": true,
+        "dup": 0,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Runs/RunStatusStyle.swift",
+        "blocks": 12,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 175,
+        "vLines": 175,
+        "tLines": 142,
+        "balanced": true,
+        "dup": 2,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Runs/ScreenshotOCRService.swift",
+        "blocks": 3,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 165,
+        "vLines": 165,
+        "tLines": 126,
+        "balanced": true,
+        "dup": 0,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Settings/AppSettingsView.swift",
+        "blocks": 3,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 233,
+        "vLines": 233,
+        "tLines": 223,
+        "balanced": true,
+        "dup": 0,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Settings/SettingsKey.swift",
+        "blocks": 1,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 36,
+        "vLines": 36,
+        "tLines": 17,
+        "balanced": true,
+        "dup": 0,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Windows/DualSiteSplitPattern.swift",
+        "blocks": 1,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 87,
+        "vLines": 87,
+        "tLines": 87,
+        "balanced": true,
+        "dup": 0,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Windows/QuadBrowserView.swift",
+        "blocks": 3,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 1194,
+        "vLines": 1194,
+        "tLines": 1196,
+        "balanced": true,
+        "dup": 19,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Windows/QuadController+DualSite.swift",
+        "blocks": 17,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 12,
+        "lines": 935,
+        "vLines": 930,
+        "tLines": 749,
+        "balanced": true,
+        "dup": 11,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Windows/QuadController.swift",
+        "blocks": 21,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 11,
+        "lines": 2786,
+        "vLines": 2784,
+        "tLines": 2525,
+        "balanced": true,
+        "dup": 71,
+        "missingV": [],
+        "missingT": [
+          "let:detectRaw",
+          "let:flag"
+        ]
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Windows/QuadSession.swift",
+        "blocks": 2,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 203,
+        "vLines": 203,
+        "tLines": 196,
+        "balanced": true,
+        "dup": 0,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Windows/QuadSummaryBarView.swift",
+        "blocks": 6,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 193,
+        "vLines": 193,
+        "tLines": 143,
+        "balanced": true,
+        "dup": 1,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4/Features/Windows/WindowGridSize.swift",
+        "blocks": 1,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 50,
+        "vLines": 50,
+        "tLines": 50,
+        "balanced": true,
+        "dup": 0,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4Tests/CardAutofillTests.swift",
+        "blocks": 2,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 621,
+        "vLines": 621,
+        "tLines": 619,
+        "balanced": true,
+        "dup": 37,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4Tests/CockpitRegressionTests.swift",
+        "blocks": 2,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 249,
+        "vLines": 249,
+        "tLines": 114,
+        "balanced": true,
+        "dup": 9,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4Tests/AuditFixTests2.swift",
+        "blocks": 1,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 186,
+        "vLines": 186,
+        "tLines": 185,
+        "balanced": true,
+        "dup": 1,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4Tests/InstantFillTests.swift",
+        "blocks": 1,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 239,
+        "vLines": 239,
+        "tLines": 239,
+        "balanced": true,
+        "dup": 9,
+        "missingV": [],
+        "missingT": []
+      },
+      {
+        "path": "ios/FastBrowserv4Tests/LayoutFollowFixTests.swift",
+        "blocks": 1,
+        "acceptedTheirs": 0,
+        "acceptedUnion": 0,
+        "lines": 114,
+        "vLines": 114,
+        "tLines": 113,
+        "balanced": true,
+        "dup": 0,
+        "missingV": [],
+        "missingT": []
+      }
+    ],
+    "featureCheck": {
+      "v46fOnly": [
+        "rcrCooldownRemaining",
+        "isRCRCaptchaPaused",
+        "rcrPostResponseDelay",
+        "coolingDown"
+      ],
+      "t8ipOnly": [
+        "rcrExtraSubmitsInFlight",
+        "needsPostBurnSettle",
+        "rcrQueueUsernames",
+        "rcrQueuePasswordCounts"
+      ],
+      "browserViewModelCounts": {
+        "rcrCooldownRemaining": 8,
+        "isRCRCaptchaPaused": 8,
+        "rcrPostResponseDelay": 4,
+        "coolingDown": 3,
+        "rcrExtraSubmitsInFlight": 12,
+        "needsPostBurnSettle": 6,
+        "rcrQueueUsernames": 6,
+        "rcrQueuePasswordCounts": 7
+      }
+    }
+  }
 }

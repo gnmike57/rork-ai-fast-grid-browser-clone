@@ -1895,6 +1895,7 @@ class BrowserViewModel {
         let liveWebViewURL = activeTab?.webView?.url
         let isStillLoading = activeTab?.isLoading ?? false
         if !Self.sameTarget(liveWebViewURL, rcrTargetURL) || isStillLoading, let target = rcrTargetURL {
+        let liveURL = activeTab?.webView?.url ?? activeTab?.url
             rcrStatus = .navigating
             rcrAwaitingNavigation = true
             activeTab?.url = target
@@ -1983,6 +1984,7 @@ class BrowserViewModel {
             guard isRCRRunning, generation == rcrAttemptGeneration else { return }
             fillResult = try? await webView.evaluateJavaScript(fillScript)
         }
+        let fillResult = try? await activeTab?.webView?.evaluateJavaScript(fillScript)
 
         // Self-healing (Part 3): if the generic selectors missed a field,
         // ask the AI to repair them — verified and bounded, never on
@@ -2973,4 +2975,3 @@ class BrowserViewModel {
         }
     }
 }
-

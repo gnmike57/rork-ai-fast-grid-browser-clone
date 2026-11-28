@@ -1,11 +1,8 @@
-# Merge decisions — sitch
+# Merge decisions — Sitch AI Browser (union consolidation)
 
-Generated 2026-11-28T09:57:31.812Z. Sources: backup:v46f3c648p1e7o55vxk5w, backup:t8ips60emfbc0xbxvauua.
+Generated 2026-11-28T11:15:54.140Z.
 
-Total files: 155. Lines chosen: 39853.
-
-Files chosen per source:
-- backup:v46f3c648p1e7o55vxk5w: 155
-- backup:t8ips60emfbc0xbxvauua: 0
-
-Previous state preserved at tag `pre-consolidation-20261128`.
+- Both backups (`v46f…`, `t8ip…`) are the same app **Sitch AI Browser**, 155 identical paths, 23 files with line-level divergence (10,274 differing lines).
+- 3-way union merge used the pre-consolidation repo as ancestor; 39 conflict blocks accepted from t8ip where structurally safe; all merged files verified brace/paren/bracket balanced.
+- Both feature sets are present in `BrowserViewModel.swift`: rcrCooldownRemaining=8, isRCRCaptchaPaused=8, rcrPostResponseDelay=4, coolingDown=3, rcrExtraSubmitsInFlight=12, needsPostBurnSettle=6, rcrQueueUsernames=6, rcrQueuePasswordCounts=7.
+NaNNaNNaNApplied 23/23 union files. Structural failures: none.

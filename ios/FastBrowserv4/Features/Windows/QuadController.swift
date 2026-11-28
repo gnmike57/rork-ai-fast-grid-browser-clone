@@ -1929,6 +1929,7 @@ final class QuadController {
             if !BrowserViewModel.sameTarget(liveWebViewURL, target) || !s.isLoading {
                 s.webView?.load(URLRequest(url: target))
             }
+        let liveURL = s.webView?.url ?? s.url
             // If this load never finishes (dead page, wedged process), the
             // watchdog advances the run instead of stalling forever.
             armRCRWatchdog(for: s)
@@ -2047,6 +2048,7 @@ final class QuadController {
             guard s.rcrRunning, s.rcrAttemptGeneration == generation else { return }
             fillResult = try? await webView.evaluateJavaScript(fillScript)
         }
+        let fillResult = try? await s.webView?.evaluateJavaScript(fillScript)
 
         var healedSubmitSelector: String? = nil
         if FillHealerEngine.fillMissed(fillResult),

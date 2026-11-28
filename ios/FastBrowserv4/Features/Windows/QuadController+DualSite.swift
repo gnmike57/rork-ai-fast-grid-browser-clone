@@ -227,6 +227,9 @@ extension QuadController {
         // every lane — and therefore both its Site A window and its Site B
         // window — gets floor(N/lanes) or ceil(N/lanes) credentials.
         let fullLaneSlices: [[Credential]] = Self.roundRobinSlices(eligible, windowCount: lanes)
+        // Split each lane's FULL share up front so a resumed run still shows
+        // previously-finished credentials in the queue and counters.
+        var fullLaneSlices: [[Credential]] = Array(repeating: [], count: lanes)
 
         dualQuadURLA = urlA
         dualQuadURLB = urlB
@@ -454,6 +457,7 @@ extension QuadController {
             if !BrowserViewModel.sameTarget(liveWebViewURL, targetURL) || !s.isLoading {
                 s.webView?.load(URLRequest(url: targetURL))
             }
+        let liveURL = s.webView?.url ?? s.url
             armRCRWatchdog(for: s)
             return
         }
@@ -492,6 +496,7 @@ extension QuadController {
             guard dualQuadActive, s.rcrRunning, s.rcrAttemptGeneration == generation else { return }
             fillResult = try? await webView.evaluateJavaScript(fillScript)
         }
+        let fillResult = try? await s.webView?.evaluateJavaScript(fillScript)
 
         var healedSubmitSelector: String? = nil
         if FillHealerEngine.fillMissed(fillResult),
