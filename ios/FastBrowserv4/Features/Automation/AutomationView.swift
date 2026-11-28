@@ -230,7 +230,7 @@ struct BrainsAndScriptsView: View {
                 get: { CardVault.shared.isAutoFillArmed },
                 set: { CardVault.shared.isAutoFillArmed = $0 }
             )) {
-                Text("Fill by itself on checkout pages")
+                Text("Fill by itself on approved checkout sites")
                     .font(.caption.weight(.semibold))
             }
         case .successDetection:
@@ -324,7 +324,7 @@ struct BrainsAndScriptsView: View {
         } header: {
             Text("Brains")
         } footer: {
-            Text("Jobs use Rork AI Cloud first (built in — no setup), then Apple's on-device model when offline. Apple Private Cloud needs iOS 27 and Apple's signing entitlement — it is not available on this build. Passwords and field contents are never sent to any AI — only page structure and visible text.")
+            Text(IntelligenceCenter.pageDataNotice)
         }
     }
 
@@ -360,7 +360,7 @@ struct BrainsAndScriptsView: View {
         } header: {
             Text("Which brain does what")
         } footer: {
-            Text("Every job defaults to Rork AI Cloud and falls over automatically. Choose \"On-device\" everywhere for fully local-only AI.")
+            Text(IntelligenceCenter.routingNotice)
         }
     }
 
@@ -492,7 +492,7 @@ struct BrainsAndScriptsView: View {
         Binding(
             get: { center.preferredBrain(for: job) },
             set: { newValue in
-                UserDefaults.standard.set(newValue.rawValue, forKey: job.settingsKey)
+                center.setPreferredBrain(newValue, for: job)
                 routeTick &+= 1
             }
         )

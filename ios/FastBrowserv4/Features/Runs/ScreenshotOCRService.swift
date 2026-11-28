@@ -15,14 +15,48 @@ enum ScreenshotOCRService {
         case unknown = "Unknown"
     }
 
+    /// Serializes Vision OCR work to at most 2 concurrent requests so 4–12+
+    /// windows finishing responses together never spike CPU or drop UI frames.
+    private actor OCRLimiter {
+        private let maxConcurrent = 2
+        private var active = 0
+        private var waiters: [CheckedContinuation<Void, Never>] = []
+
+        func acquire() async {
+            if active < maxConcurrent {
+                active += 1
+                return
+            }
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                waiters.append(continuation)
+            }
+        }
+
+        func release() {
+            if !waiters.isEmpty {
+                let next = waiters.removeFirst()
+                next.resume()
+            } else {
+                active = max(0, active - 1)
+            }
+        }
+    }
+
+    nonisolated private static let limiter = OCRLimiter()
+
     /// Extracts text from `image` using the on-device Vision framework,
     /// then keyword-matches the result against five categories. Runs
-    /// entirely off the main actor so the RCR loop stays responsive.
+    /// entirely off the main actor and queues behind `limiter` so multi-window
+    /// RCR loops stay responsive.
     nonisolated static func classify(_ image: UIImage) async -> (category: Category, allText: String) {
         guard let cgImage = image.cgImage else {
             return (.unknown, "")
         }
 
+        await limiter.acquire()
+        defer {
+            Task { await limiter.release() }
+        }
         let extracted = await extractText(cgImage: cgImage)
         let category = categorize(extracted)
         return (category, extracted)
@@ -74,12 +108,17 @@ enum ScreenshotOCRService {
             return .locked
         }
 
-        // Captcha
+        // Captcha / Cloudflare / Security Challenge
         if lower.contains("captcha")
             || lower.contains("verify you are human")
+            || lower.contains("verify you're human")
             || lower.contains("are you a robot")
             || lower.contains("not a robot")
             || lower.contains("complete the security check")
+            || lower.contains("security check")
+            || lower.contains("checking your browser")
+            || lower.contains("just a moment")
+            || lower.contains("attention required")
             || lower.contains("please verify")
             || lower.contains("security challenge")
             || lower.contains("prove you are human") {

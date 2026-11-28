@@ -18,6 +18,7 @@ struct AddAIProviderView: View {
     @State private var testSummary: String?
     @State private var testOK: Bool = false
     @State private var fetchedModels: [String] = []
+    @State private var saveError: String?
 
     private struct Preset: Identifiable {
         let id: String
@@ -108,6 +109,17 @@ struct AddAIProviderView: View {
         }
         .navigationTitle("Add Provider")
         .navigationBarTitleDisplayMode(.inline)
+        .alert(
+            "Couldn't save provider",
+            isPresented: Binding(
+                get: { saveError != nil },
+                set: { if !$0 { saveError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveError ?? "")
+        }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Cancel") { dismiss() }
@@ -161,13 +173,26 @@ struct AddAIProviderView: View {
             modelName: modelName,
             sortOrder: (existing.map(\.sortOrder).max() ?? -1) + 1
         )
-        if LLMKeyVault.shared.setKey(firstKey, providerID: config.id, slot: 0) {
-            config.keyCount = 1
+        // Fail closed: never insert a provider whose first key could not be
+        // stored (it would enter rotation with no usable key).
+        guard LLMKeyVault.shared.setKey(firstKey, providerID: config.id, slot: 0) else {
+            saveError = "Couldn't store the API key in the Keychain. The provider was not saved."
+            return
         }
+        config.keyCount = 1
         config.lastTestOK = true
         config.lastTestSummary = testSummary
         modelContext.insert(config)
-        try? modelContext.save()
+        do {
+            try modelContext.save()
+        } catch {
+            // Roll back both sides so no orphan key or half-saved row remains.
+            modelContext.delete(config)
+            try? modelContext.save()
+            LLMKeyVault.shared.deleteKey(providerID: config.id, slot: 0)
+            saveError = "Couldn't save the provider. Please try again."
+            return
+        }
         IntelligenceCenter.shared.refreshProviders()
         dismiss()
     }

@@ -12,6 +12,7 @@ struct AppSettingsView: View {
     @AppStorage("dnsPrewarmEnabled") private var dnsPrewarmEnabled: Bool = false
     @AppStorage("rcrExtraSubmits") private var rcrExtraSubmits: Int = 0
     @AppStorage("rcrSubmitDelay") private var rcrSubmitDelay: Double = 1.5
+    @AppStorage(SettingsKey.rcrPostResponseDelay) private var rcrPostResponseDelay: Double = 2.0
     @AppStorage("dualQuadURL_A") private var dualQuadURL_A: String = "https://www.ignitioncasino.ooo/login"
     @AppStorage("dualQuadURL_B") private var dualQuadURL_B: String = "https://joefortune.win/login"
     @AppStorage("dualSiteSplitPattern") private var dualSiteSplitPatternRawValue: String = DualSiteSplitPattern.checkerboard.rawValue
@@ -19,16 +20,16 @@ struct AppSettingsView: View {
     @AppStorage(SettingsKey.sessionCloneLoadTiming) private var sessionCloneTimingRawValue: String = SessionCloneLoadTiming.waitForSession.rawValue
     @State private var isShowingExcludedDomains: Bool = false
 
-    private var isSiteAValid: Bool { BrowserViewModel.resolveURL(from: dualQuadURL_A) != nil }
-    private var isSiteBValid: Bool { BrowserViewModel.resolveURL(from: dualQuadURL_B) != nil }
+    private var isSiteAValid: Bool { BrowserViewModel.resolveSiteURL(from: dualQuadURL_A) != nil }
+    private var isSiteBValid: Bool { BrowserViewModel.resolveSiteURL(from: dualQuadURL_B) != nil }
 
     private func normalizeSiteA() {
-        guard let resolved = BrowserViewModel.resolveURL(from: dualQuadURL_A) else { return }
+        guard let resolved = BrowserViewModel.resolveSiteURL(from: dualQuadURL_A) else { return }
         dualQuadURL_A = resolved.absoluteString
     }
 
     private func normalizeSiteB() {
-        guard let resolved = BrowserViewModel.resolveURL(from: dualQuadURL_B) else { return }
+        guard let resolved = BrowserViewModel.resolveSiteURL(from: dualQuadURL_B) else { return }
         dualQuadURL_B = resolved.absoluteString
     }
 
@@ -58,7 +59,7 @@ struct AppSettingsView: View {
             } header: {
                 Text("AI Copilot")
             } footer: {
-                Text("The AI brains, auto-repair, success detection and the list of everything that runs on a page now live in the Automation tab, next to the runs they affect. Passwords are never shared with any AI.")
+                Text("Manage AI routing, auto-repair, success detection and page routines in the Automation tab. AI requests can include page text and addresses; optional screenshots can include sensitive visible content. Choose On-device for every AI job to prevent cloud fallback.")
             }
 
             Section {
@@ -66,17 +67,26 @@ struct AppSettingsView: View {
                     LabeledContent("Extra Submits", value: "\(rcrExtraSubmits)")
                 }
                 HStack {
-                    Text("Delay")
+                    Text("Extra Submit Delay")
                     Spacer()
                     Text(String(format: "%.1fs", rcrSubmitDelay))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
                 Slider(value: $rcrSubmitDelay, in: 0.5...5.0, step: 0.1)
+
+                HStack {
+                    Text("Post-Response Delay")
+                    Spacer()
+                    Text(String(format: "%.1fs", rcrPostResponseDelay))
+                        .foregroundStyle(Cockpit.live)
+                        .monospacedDigit()
+                }
+                Slider(value: $rcrPostResponseDelay, in: 1.0...10.0, step: 0.5)
             } header: {
                 Text("RCR Sure-Login")
             } footer: {
-                Text("After the initial submit, RCR fires the configured extra submits with this delay. All other actions pause until they finish.")
+                Text("After submitting, RCR waits for the site's full response (network requests, spinners, and redirects), captures the result screenshot immediately, and then counts down the 1–10s Post-Response Delay before rotating to the next login. In Dual-Site mode, both paired sites capture their response screenshots first and then share one post-response countdown.")
             }
 
             Section("Auto Fill") {

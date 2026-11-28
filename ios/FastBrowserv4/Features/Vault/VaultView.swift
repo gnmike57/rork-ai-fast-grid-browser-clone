@@ -19,6 +19,7 @@ struct VaultView: View {
     @State private var passwordCounts: [String: Int] = [:] // cached keychain counts
     @State private var operationErrorMessage: String?
     @State private var pendingDeleteCredential: Credential?
+    @State private var pendingExcludeCredential: Credential?
     private let needsReviewStore = NeedsReviewStore.shared
     // Filtering, sorting and grouping the whole vault used to be computed
     // properties re-run on every body evaluation (any toast, any unrelated
@@ -138,7 +139,7 @@ struct VaultView: View {
                 Button("Move to Exclude List", role: .destructive) {
                     let toMove = credentials.filter { viewModel.selectedIDs.contains($0.id) }
                     let result = viewModel.bulkMoveToExcludeList(toMove, context: modelContext)
-                    handleDeletionResult(result.failedCredentialIDs, operation: "move")
+                    handleMoveResult(result)
                 }
             } message: {
                 Text("Their domains will be skipped for auto-fill and save prompts, and the credentials will be removed.")
@@ -178,6 +179,23 @@ struct VaultView: View {
                 }
             } message: {
                 Text("This permanently removes \(pendingDeleteCredential?.username ?? "this credential") and its stored password.")
+            }
+            .confirmationDialog(
+                "Move to the exclude list?",
+                isPresented: Binding(
+                    get: { pendingExcludeCredential != nil },
+                    set: { if !$0 { pendingExcludeCredential = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("Move to Exclude List", role: .destructive) {
+                    if let credential = pendingExcludeCredential {
+                        handleMoveResult(viewModel.bulkMoveToExcludeList([credential], context: modelContext))
+                    }
+                    pendingExcludeCredential = nil
+                }
+            } message: {
+                Text("\(pendingExcludeCredential?.displayDomain ?? "This site") will be skipped for auto-fill and save prompts, and \(pendingExcludeCredential?.username ?? "this login") and its stored password will be removed.")
             }
     }
 
@@ -398,8 +416,7 @@ struct VaultView: View {
                     pendingDeleteCredential = credential
                 }
                 Button("Exclude", systemImage: "nosign") {
-                    let result = viewModel.bulkMoveToExcludeList([credential], context: modelContext)
-                    handleDeletionResult(result.failedCredentialIDs, operation: "move")
+                    pendingExcludeCredential = credential
                 }
                 .tint(.orange)
             }
@@ -479,6 +496,14 @@ struct VaultView: View {
         }
         let noun = failedIDs.count == 1 ? "credential" : "credentials"
         operationErrorMessage = "Could not \(operation) \(failedIDs.count) \(noun). The affected saved data was left in place."
+    }
+
+    private func handleMoveResult(_ result: VaultViewModel.BulkMoveResult) {
+        guard result.exclusionSaved else {
+            operationErrorMessage = "The exclude list could not be saved. Nothing was changed."
+            return
+        }
+        handleDeletionResult(result.failedCredentialIDs, operation: "move")
     }
 
     private func refreshPasswordCounts() async {

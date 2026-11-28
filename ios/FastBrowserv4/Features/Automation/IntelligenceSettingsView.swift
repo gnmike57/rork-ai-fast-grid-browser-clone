@@ -15,7 +15,7 @@ struct IntelligenceSettingsView: View {
     @State private var showAdvancedKeys: Bool = false
     @AppStorage("aiHealerEnabled") private var healerEnabled: Bool = true
     @AppStorage("aiSuccessDetectionMode") private var detectionModeRaw: String = SuccessJudgeEngine.DetectionMode.localAndAI.rawValue
-    @AppStorage("aiVisionConsentGranted") private var visionConsent: Bool = false
+    @AppStorage(SettingsKey.aiScreenshotConsent) private var visionConsent: Bool = false
     @State private var showClearParked: Bool = false
     @State private var showClearLogConfirmation: Bool = false
 
@@ -46,7 +46,7 @@ struct IntelligenceSettingsView: View {
             } header: {
                 Text("Brains")
             } footer: {
-                Text("Jobs use Rork AI Cloud first (built in — no setup), then Apple's on-device model when offline. Apple Private Cloud needs iOS 27 and Apple's signing entitlement — it is not available on this build. Passwords and field contents are never sent to any AI — only page structure and visible text.")
+                Text(IntelligenceCenter.pageDataNotice)
             }
 
             Section {
@@ -75,7 +75,7 @@ struct IntelligenceSettingsView: View {
             } header: {
                 Text("Routing")
             } footer: {
-                Text("Every job defaults to Rork AI Cloud and falls over automatically. Choose \"On-device\" everywhere for fully local-only AI.")
+                Text(IntelligenceCenter.routingNotice)
             }
 
             Section {
@@ -219,10 +219,7 @@ struct IntelligenceSettingsView: View {
     }
 
     private var visionConsentFooter: String {
-        if visionConsent {
-            return "On unclear pages only, a screenshot of the page (never passwords) may be sent to the AI brain for a picture-based judgement."
-        }
-        return "Turn this on to let the AI brain see a screenshot of an unclear page. Passwords are never included. Off by default."
+        IntelligenceCenter.screenshotNotice
     }
 
     private func brainRow(icon: String, tint: Color, title: String, note: String, isReady: Bool) -> some View {
@@ -248,7 +245,7 @@ struct IntelligenceSettingsView: View {
         Binding(
             get: { center.preferredBrain(for: job) },
             set: { newValue in
-                UserDefaults.standard.set(newValue.rawValue, forKey: job.settingsKey)
+                center.setPreferredBrain(newValue, for: job)
                 routeTick &+= 1
             }
         )

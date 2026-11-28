@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PasswordGeneratorView: View {
     var onSelect: ((String) -> Void)?
@@ -10,6 +11,13 @@ struct PasswordGeneratorView: View {
     @State private var includeNumbers: Bool = true
     @State private var includeSymbols: Bool = true
     @State private var copyFeedback: Int = 0
+    @State private var generationError: String?
+
+    private var selectedCharacterSets: [Bool] {
+        [includeUppercase, includeLowercase, includeNumbers, includeSymbols]
+    }
+
+    private var hasCharacterSet: Bool { selectedCharacterSets.contains(true) }
 
     private var strength: PasswordStrength {
         PasswordGeneratorService.calculateStrength(generatedPassword)
@@ -21,7 +29,7 @@ struct PasswordGeneratorView: View {
                 VStack(spacing: 12) {
                     Text(generatedPassword.isEmpty ? "Tap Generate" : generatedPassword)
                         .font(.system(.body, design: .monospaced))
-                        .textSelection(.enabled)
+                        .privacySensitive()
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12)
                         .background(Color(.tertiarySystemBackground))
@@ -34,13 +42,22 @@ struct PasswordGeneratorView: View {
                             Spacer()
 
                             Button("Copy", systemImage: "doc.on.doc") {
-                                UIPasteboard.general.string = generatedPassword
+                                UIPasteboard.general.setItems(
+                                    [[UTType.utf8PlainText.identifier: generatedPassword]],
+                                    options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(60)]
+                                )
                                 copyFeedback += 1
                             }
                             .font(.subheadline)
                             .sensoryFeedback(.success, trigger: copyFeedback)
                         }
                     }
+                }
+            } footer: {
+                if let generationError {
+                    Text(generationError).foregroundStyle(.red)
+                } else {
+                    Text("Copy keeps the password on this device and expires after one minute.")
                 }
             }
 
@@ -59,21 +76,14 @@ struct PasswordGeneratorView: View {
 
             Section {
                 Button {
-                    withAnimation(.snappy) {
-                        generatedPassword = PasswordGeneratorService.generate(
-                            length: Int(length),
-                            includeUppercase: includeUppercase,
-                            includeLowercase: includeLowercase,
-                            includeNumbers: includeNumbers,
-                            includeSymbols: includeSymbols
-                        )
-                    }
+                    generatePassword()
                 } label: {
                     Label("Generate Password", systemImage: "dice.fill")
                         .frame(maxWidth: .infinity)
                         .font(.headline)
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(!hasCharacterSet)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             }
@@ -93,9 +103,27 @@ struct PasswordGeneratorView: View {
                 }
             }
         }
-        .task {
-            generatedPassword = PasswordGeneratorService.generate(length: Int(length))
+        .task { generatePassword() }
+        .onChange(of: length) { _, _ in generatePassword() }
+        .onChange(of: selectedCharacterSets) { _, _ in generatePassword() }
+    }
+
+    private func generatePassword() {
+        generatedPassword = ""
+        guard hasCharacterSet else {
+            generationError = "Choose at least one character set."
+            return
         }
+        generatedPassword = PasswordGeneratorService.generate(
+            length: Int(length),
+            includeUppercase: includeUppercase,
+            includeLowercase: includeLowercase,
+            includeNumbers: includeNumbers,
+            includeSymbols: includeSymbols
+        )
+        generationError = generatedPassword.isEmpty
+            ? "Couldn't generate a secure password. Try again."
+            : nil
     }
 
     private var strengthIndicator: some View {

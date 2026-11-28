@@ -58,9 +58,9 @@ nonisolated struct PageRoutine: Identifiable, Sendable {
                 title: "Work through the queue",
                 icon: "bolt.fill",
                 tint: Cockpit.live,
-                what: "Loads the target site, fills one saved login, submits it, waits for the answer, then moves to the next one.",
+                what: "Loads the target site, staggers submits across active windows, waits for the site's full response (network activity, loading spinners, and redirects) to settle, captures the result screenshot right away, auto-freezes the window if a Captcha or security block appears, and then counts down the 1–10s post-response delay before rotating to the next login.",
                 when: "Only while a run is going, started from the RCR button.",
-                control: .core("Stops when you stop the run.")
+                control: .core("Stops when you stop the run; adjust the 1–10s post-response delay in Settings or on the live run pill.")
             ),
             PageRoutine(
                 id: "followLeader",
@@ -85,8 +85,8 @@ nonisolated struct PageRoutine: Identifiable, Sendable {
                 title: "Decide whether a login worked",
                 icon: "checkmark.shield",
                 tint: Cockpit.success,
-                what: "Reads the page after a submit — the address, the visible text, whether the login form is still there — and decides success, failure, or unclear. Unclear ones can be passed to the AI for a second opinion.",
-                when: "After every submit during a run.",
+                what: "Waits until in-flight requests and loading indicators finish after a submit, captures a settled screenshot, reads the address and visible text, and decides success, failure, security challenge, or unclear. Unclear ones can be passed to the AI for a second opinion.",
+                when: "After every settled submit response during a run.",
                 control: .successDetection
             ),
             PageRoutine(
@@ -103,9 +103,9 @@ nonisolated struct PageRoutine: Identifiable, Sendable {
                 title: "Judge from a screenshot",
                 icon: "eye",
                 tint: Cockpit.attention,
-                what: "Sends a picture of the page to the AI so it can read a result the text checks couldn't settle. Passwords are never in the picture.",
+                what: "Sends a picture of the page to the configured AI route when text checks are inconclusive. " + IntelligenceCenter.screenshotNotice,
                 when: "Only on pages the text checks called unclear, and only with this switched on.",
-                control: .toggle(key: "aiVisionConsentGranted", defaultOn: false)
+                control: .toggle(key: SettingsKey.aiScreenshotConsent, defaultOn: false)
             ),
             PageRoutine(
                 id: "saveOffer",

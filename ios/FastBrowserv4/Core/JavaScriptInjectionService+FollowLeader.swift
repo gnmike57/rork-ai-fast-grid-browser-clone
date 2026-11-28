@@ -1114,20 +1114,36 @@ extension JavaScriptInjectionService {
         """
     }
 
-    /// Restores previously captured storage into the current page. The two
-    /// arguments must be valid JSON object literals (`{"k":"v",...}`).
-    static func sessionStorageRestoreScript(localStorageJSON: String, sessionStorageJSON: String) -> String {
+    /// Restores previously captured storage into the current page, but only
+    /// when the executing document's origin is exactly `expectedOriginJSON`
+    /// (a JSON string literal). The storage arguments must be valid JSON
+    /// object literals (`{"k":"v",...}`). Reports `restored: true` only when
+    /// every key was written; a mismatched origin writes nothing and reports
+    /// `reason: 'origin'`.
+    static func sessionStorageRestoreScript(
+        expectedOriginJSON: String,
+        localStorageJSON: String,
+        sessionStorageJSON: String
+    ) -> String {
         return """
         (function() {
+            var expected = \(expectedOriginJSON);
+            var actual = '';
+            try { actual = String(location.origin || '').toLowerCase(); } catch (e) {}
+            if (actual !== expected) {
+                return JSON.stringify({ restored: false, reason: 'origin' });
+            }
+            var failed = 0, written = 0;
+            function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
             try {
                 var ls = \(localStorageJSON);
-                for (var k in ls) { try { localStorage.setItem(k, ls[k]); } catch (e) {} }
-            } catch (e) {}
+                for (var k in ls) { if (!own(ls, k)) continue; try { localStorage.setItem(k, ls[k]); written++; } catch (e) { failed++; } }
+            } catch (e) { failed++; }
             try {
                 var ss = \(sessionStorageJSON);
-                for (var k2 in ss) { try { sessionStorage.setItem(k2, ss[k2]); } catch (e) {} }
-            } catch (e) {}
-            return JSON.stringify({ restored: true });
+                for (var k2 in ss) { if (!own(ss, k2)) continue; try { sessionStorage.setItem(k2, ss[k2]); written++; } catch (e) { failed++; } }
+            } catch (e) { failed++; }
+            return JSON.stringify({ restored: failed === 0, reason: failed ? 'write' : '', written: written, failed: failed });
         })();
         """
     }

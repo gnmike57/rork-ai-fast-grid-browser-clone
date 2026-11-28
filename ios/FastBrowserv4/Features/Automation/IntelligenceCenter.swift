@@ -22,8 +22,9 @@ nonisolated enum IntelligenceError: Error, Sendable {
 /// API keys), rotates multiple keys per provider, cools down keys that hit
 /// rate limits, and falls over to the next brain automatically.
 ///
-/// Privacy rule enforced here: callers only ever pass page *structure* and
-/// *text* — never passwords, never field values.
+/// On-device selection forbids cloud fallback. This router does not redact
+/// caller-supplied text or images; callers and consent UI must account for
+/// sensitive page content rather than promise automatic redaction.
 @MainActor
 @Observable
 final class IntelligenceCenter {
@@ -109,6 +110,7 @@ final class IntelligenceCenter {
 
     /// Key-level cooldowns, in-memory only: "<providerID>:<slot>" → until.
     private var cooldownUntil: [String: Date] = [:]
+    private var routingRevision = UUID()
 
     private init() {}
 
@@ -196,21 +198,32 @@ final class IntelligenceCenter {
 
     // MARK: - Routing
 
+    nonisolated static let pageDataNotice = "AI requests can include page structure, visible text and page addresses. Screenshots are optional and can contain personal details or revealed passwords; automatic redaction is not guaranteed. Cloud routes send this content to the selected or fallback provider."
+    nonisolated static let routingNotice = "On-device means local-only: if unavailable, no cloud is tried. Choose it for every job to keep AI requests on this device. Other choices allow fallback to available brains. Routing changes stop further retries, but cannot recall requests already sent."
+    nonisolated static let screenshotNotice = "Screenshots can include sensitive visible content, including revealed passwords. Enable only if you accept sharing that content with the configured AI route. Off by default; this updated disclosure requires a fresh opt-in."
+
     func preferredBrain(for job: AIJob) -> AIBrain {
         let raw = UserDefaults.standard.string(forKey: job.settingsKey) ?? job.default.rawValue
         return AIBrain(rawValue: raw) ?? job.default
     }
 
-    /// Preferred brain first, then the remaining brains in a canonical
-    /// privacy-first order (Rork Cloud → on-device → Apple Cloud → BYOK),
-    /// filtered to those that can actually serve today.
+    func setPreferredBrain(_ brain: AIBrain, for job: AIJob) {
+        guard preferredBrain(for: job) != brain else { return }
+        UserDefaults.standard.set(brain.rawValue, forKey: job.settingsKey)
+        routingRevision = UUID()
+    }
+
+    /// Orders available brains. Cloud-capable jobs may fail over; local-only
+    /// requests explicitly disable cloud fallback, even if Apple is unavailable.
     nonisolated static func attemptOrder(
         preferred: AIBrain,
         rorkOK: Bool,
         onDeviceOK: Bool,
         cloudOK: Bool,
-        keysOK: Bool
+        keysOK: Bool,
+        allowCloudFallback: Bool = true
     ) -> [AIBrain] {
+        if !allowCloudFallback { return onDeviceOK ? [.onDevice] : [] }
         var order: [AIBrain] = [preferred]
         for brain in [AIBrain.rorkCloud, .onDevice, .appleCloud, .byokKey] where !order.contains(brain) {
             order.append(brain)
@@ -239,10 +252,8 @@ final class IntelligenceCenter {
     /// input on an iOS 27 SDK build and fall back to the text prompt (which
     /// already includes OCR) on the current toolchain.
     ///
-    /// Stall guards: each brain attempt gets its own time budget and the
-    /// whole ask a total budget, so a wedged provider can never freeze a
-    /// run — it times out, fails over to the next brain, and finally
-    /// surfaces `totalTimedOut` so callers fall back to local judgement.
+    /// Time budgets request cooperative cancellation. A non-cooperative SDK
+    /// call can take longer to return; cancellation must never start a fallback.
     func ask(job: AIJob, system: String, user: String, imageJPEG: Data?) async throws -> AIAnswer {
         do {
             return try await withTimeout(Self.totalAskBudget) {
@@ -263,43 +274,59 @@ final class IntelligenceCenter {
         user: String,
         imageJPEG: Data?
     ) async throws -> AIAnswer {
+        try Task.checkCancellation()
         refreshProviders()
+        let preferred = preferredBrain(for: job)
+        let revision = routingRevision
         let order = Self.attemptOrder(
-            preferred: preferredBrain(for: job),
+            preferred: preferred,
             rorkOK: rorkCloudAvailable,
             onDeviceOK: onDeviceAvailable,
             cloudOK: appleCloudAvailable,
-            keysOK: hasUsableKeys
+            keysOK: hasUsableKeys,
+            allowCloudFallback: preferred != .onDevice
         )
+        guard !order.isEmpty else { throw IntelligenceError.brainUnavailable }
         var lastError: Error = IntelligenceError.allBrainsFailed
         for brain in order {
+            try validateRequestPolicy(job: job, preferred: preferred, revision: revision)
             do {
                 let text: String
                 let detail: String
                 switch brain {
                 case .rorkCloud:
                     (text, detail) = try await withTimeout(Self.brainAttemptBudget) {
+                        try self.validateRequestPolicy(job: job, preferred: preferred, revision: revision)
+                        try self.validateScreenshotConsent(imageJPEG)
                         let answer = try await self.askRorkCloud(system: system, user: user, imageJPEG: imageJPEG)
                         return (answer, "Rork Cloud")
                     }
                 case .onDevice:
                     (text, detail) = try await withTimeout(Self.brainAttemptBudget) {
+                        try self.validateRequestPolicy(job: job, preferred: preferred, revision: revision)
+                        try self.validateScreenshotConsent(imageJPEG)
                         let answer = try await self.askApple(cloud: false, system: system, user: user, imageJPEG: imageJPEG)
                         return (answer, "On-device")
                     }
                 case .appleCloud:
                     (text, detail) = try await withTimeout(Self.brainAttemptBudget) {
+                        try self.validateRequestPolicy(job: job, preferred: preferred, revision: revision)
+                        try self.validateScreenshotConsent(imageJPEG)
                         let answer = try await self.askApple(cloud: true, system: system, user: user, imageJPEG: imageJPEG)
                         return (answer, "Apple Cloud")
                     }
                 case .byokKey:
                     (text, detail) = try await withTimeout(Self.brainAttemptBudget) {
-                        try await self.askBYOK(system: system, user: user, imageJPEG: imageJPEG)
+                        try await self.askBYOK(system: system, user: user, imageJPEG: imageJPEG, revision: revision)
                     }
                 }
+                try validateRequestPolicy(job: job, preferred: preferred, revision: revision)
                 return AIAnswer(text: text, brain: brain, brainDetail: detail)
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
-                Self.logger.log("Brain \(brain.rawValue, privacy: .public) failed for job \(job.rawValue, privacy: .public): \(String(describing: error), privacy: .public)")
+                try validateRequestPolicy(job: job, preferred: preferred, revision: revision)
+                Self.logger.log("Brain \(brain.rawValue, privacy: .public) failed for job \(job.rawValue, privacy: .public)")
                 lastError = error
                 continue
             }
@@ -307,14 +334,31 @@ final class IntelligenceCenter {
         throw lastError
     }
 
-    /// Races `operation` against `budget`; the budget expiring wins with
-    /// `IntelligenceError.timedOut` and cancels the losing operation.
+    private func validateRequestPolicy(job: AIJob, preferred: AIBrain, revision: UUID) throws {
+        try Task.checkCancellation()
+        guard routingRevision == revision, preferredBrain(for: job) == preferred else {
+            throw CancellationError()
+        }
+    }
+
+    private func validateScreenshotConsent(_ imageJPEG: Data?) throws {
+        guard imageJPEG == nil || SuccessJudgeEngine.visionConsentGranted else {
+            throw CancellationError()
+        }
+    }
+
+    /// Races `operation` against a cancellation budget. Structured concurrency
+    /// still waits for a cancelled child to finish before this function returns.
     private func withTimeout<T: Sendable>(
         _ budget: Duration,
-        operation: @escaping @Sendable () async throws -> T
+        operation: @escaping @MainActor @Sendable () async throws -> T
     ) async throws -> T {
-        try await withThrowingTaskGroup(of: T.self) { group in
-            group.addTask { try await operation() }
+        try Task.checkCancellation()
+        return try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask {
+                try Task.checkCancellation()
+                return try await operation()
+            }
             group.addTask {
                 try await Task.sleep(for: budget)
                 throw IntelligenceError.timedOut
@@ -323,6 +367,7 @@ final class IntelligenceCenter {
             guard let result = try await group.next() else {
                 throw IntelligenceError.timedOut
             }
+            try Task.checkCancellation()
             return result
         }
     }
@@ -368,11 +413,15 @@ final class IntelligenceCenter {
         imageJPEG: Data?,
         as type: T.Type
     ) async throws -> (T, AIAnswer) {
-        try await withTimeout(Self.jsonAskBudget) {
+        let preferred = preferredBrain(for: job)
+        let revision = routingRevision
+        return try await withTimeout(Self.jsonAskBudget) {
+            try self.validateRequestPolicy(job: job, preferred: preferred, revision: revision)
             var answer = try await self.ask(job: job, system: system + Self.jsonContract, user: user, imageJPEG: imageJPEG)
             if let value = Self.decodeJSON(T.self, from: answer.text) {
                 return (value, answer)
             }
+            try self.validateRequestPolicy(job: job, preferred: preferred, revision: revision)
             answer = try await self.ask(
                 job: job,
                 system: system + Self.jsonContract + "\nYour previous reply was not valid JSON. Reply with ONLY the JSON object.",
@@ -422,46 +471,92 @@ final class IntelligenceCenter {
     /// Walks enabled providers in user order; within a provider, rotates key
     /// slots round-robin, skipping keys in cooldown. Rate-limit and 5xx
     /// responses cool the key for 2 minutes; unauthorized for 1 hour.
-    private func askBYOK(system: String, user: String, imageJPEG: Data? = nil) async throws -> (String, String) {
-        guard hasUsableKeys else { throw IntelligenceError.noKeysConfigured }
-        var lastError: Error = IntelligenceError.noKeysConfigured
+    private struct ProviderSnapshot {
+        let id: String
+        let baseURL: String
+        let modelName: String
+        let displayName: String
+        let keyCount: Int
+        let rotationIndex: Int
 
-        for provider in providers where provider.keyCount > 0 {
-            var slot = provider.rotationIndex % provider.keyCount
-            var tried = 0
-            while tried < provider.keyCount {
-                defer { tried += 1 }
-                let cooldownKey = "\(provider.id):\(slot)"
-                if let until = cooldownUntil[cooldownKey], until > Date() {
-                    slot = (slot + 1) % provider.keyCount
-                    continue
+        init(_ provider: AIProviderConfig) {
+            id = provider.id
+            baseURL = provider.baseURL
+            modelName = provider.modelName
+            displayName = provider.displayName
+            keyCount = provider.keyCount
+            rotationIndex = provider.rotationIndex
+        }
+    }
+
+    private func currentProvider(matching snapshot: ProviderSnapshot) -> AIProviderConfig? {
+        providers.first {
+            !$0.isDeleted && $0.isEnabled && $0.id == snapshot.id
+                && $0.keyCount == snapshot.keyCount && $0.baseURL == snapshot.baseURL
+                && $0.modelName == snapshot.modelName
+        }
+    }
+
+    private func askBYOK(system: String, user: String, imageJPEG: Data?, revision: UUID) async throws -> (String, String) {
+        try Task.checkCancellation()
+        let snapshots = providers.filter { !$0.isDeleted && $0.isEnabled && $0.keyCount > 0 }.map(ProviderSnapshot.init)
+        guard !snapshots.isEmpty else { throw IntelligenceError.noKeysConfigured }
+        var lastError: Error = IntelligenceError.noKeysConfigured
+        cooldownUntil = cooldownUntil.filter { $0.value > Date() }
+
+        for snapshot in snapshots {
+            // Never use a mutable model's key count for arithmetic after an
+            // await: editing/deleting the provider may set that count to zero.
+            guard let start = Self.pickSlot(keyCount: snapshot.keyCount, startAt: snapshot.rotationIndex, cooling: []) else { continue }
+            var slot = start
+            for _ in 0..<snapshot.keyCount {
+                try Task.checkCancellation()
+                try validateScreenshotConsent(imageJPEG)
+                guard routingRevision == revision, currentProvider(matching: snapshot) != nil else {
+                    throw CancellationError()
                 }
-                guard let apiKey = LLMKeyVault.shared.key(providerID: provider.id, slot: slot) else {
-                    slot = (slot + 1) % provider.keyCount
-                    continue
-                }
+                let nextSlot = slot == snapshot.keyCount - 1 ? 0 : slot + 1
+                defer { slot = nextSlot }
+                let cooldownKey = "\(snapshot.id):\(slot)"
+                if let until = cooldownUntil[cooldownKey], until > Date() { continue }
+                guard let apiKey = LLMKeyVault.shared.key(providerID: snapshot.id, slot: slot) else { continue }
                 do {
                     let text = try await client.chat(
                         system: system,
                         user: user,
                         imageJPEG: imageJPEG,
-                        endpoint: .init(baseURL: provider.baseURL, apiKey: apiKey, model: provider.modelName)
+                        endpoint: .init(baseURL: snapshot.baseURL, apiKey: apiKey, model: snapshot.modelName)
                     )
-                    provider.rotationIndex = (slot + 1) % provider.keyCount
-                    try? modelContext?.save()
-                    return (text, "\(provider.displayName) · key \(slot + 1)/\(provider.keyCount)")
-                } catch let error as LLMClientError {
-                    lastError = error
-                    if error.isRotatable {
-                        cooldownUntil[cooldownKey] = Date().addingTimeInterval(120)
+                    try Task.checkCancellation()
+                    guard routingRevision == revision,
+                          let current = currentProvider(matching: snapshot),
+                          LLMKeyVault.shared.key(providerID: snapshot.id, slot: slot) == apiKey else {
+                        throw CancellationError()
                     }
-                    if error == .unauthorized {
-                        cooldownUntil[cooldownKey] = Date().addingTimeInterval(3600)
-                    }
-                    slot = (slot + 1) % provider.keyCount
+                    current.rotationIndex = nextSlot
+                    // Rotation is a hint, not a prerequisite for accepting a
+                    // valid response. Persistence failure must still be visible.
+                    do { try modelContext?.save() }
+                    catch { Self.logger.error("Could not persist API-key rotation") }
+                    return (text, "\(snapshot.displayName) · key \(slot + 1)/\(snapshot.keyCount)")
+                } catch is CancellationError {
+                    throw CancellationError()
                 } catch {
+                    try Task.checkCancellation()
+                    guard routingRevision == revision,
+                          currentProvider(matching: snapshot) != nil,
+                          LLMKeyVault.shared.key(providerID: snapshot.id, slot: slot) == apiKey else {
+                        throw CancellationError()
+                    }
                     lastError = error
-                    slot = (slot + 1) % provider.keyCount
+                    if let clientError = error as? LLMClientError {
+                        if clientError.isRotatable {
+                            cooldownUntil[cooldownKey] = Date().addingTimeInterval(120)
+                        }
+                        if clientError == .unauthorized {
+                            cooldownUntil[cooldownKey] = Date().addingTimeInterval(3600)
+                        }
+                    }
                 }
             }
         }
@@ -474,7 +569,8 @@ final class IntelligenceCenter {
     /// the slots currently in cooldown. Returns nil when every slot is cold.
     nonisolated static func pickSlot(keyCount: Int, startAt: Int, cooling: Set<Int>) -> Int? {
         guard keyCount > 0 else { return nil }
-        var slot = startAt % keyCount
+        let remainder = startAt % keyCount
+        var slot = remainder < 0 ? remainder + keyCount : remainder
         for _ in 0..<keyCount {
             if !cooling.contains(slot) { return slot }
             slot = (slot + 1) % keyCount

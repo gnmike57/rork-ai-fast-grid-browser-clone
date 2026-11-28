@@ -363,6 +363,9 @@ struct ImportCredentialsView: View {
         var newCount = 0
         var mergedCount = 0
         var passwordTotal = 0
+        var failedCount = 0
+        var newIDs: [String] = []
+        let keychain = KeychainService.shared
 
         for item in imported {
             let domainLower = item.domain.lowercased()
@@ -373,31 +376,58 @@ struct ImportCredentialsView: View {
                 }
             )
             if let existing = try? modelContext.fetch(descriptor).first {
-                // Merge into the existing credential's keychain entry.
-                let current = KeychainService.shared.getPasswords(for: existing.id)
+                // Merge into the existing credential's keychain entry. An
+                // unreadable entry is skipped: merging into "nothing" would
+                // overwrite the passwords it already holds.
+                guard let current = keychain.readPasswords(for: existing.id).conclusivePasswords else {
+                    failedCount += 1
+                    continue
+                }
                 let merged = CredentialImportService.mergePasswords(
                     existing: current,
                     new: item.passwords
                 )
-                if KeychainService.shared.savePasswords(merged, for: existing.id) {
+                if merged == current {
                     mergedCount += 1
-                    passwordTotal += item.passwords.count
+                } else if keychain.savePasswords(merged, for: existing.id) {
+                    mergedCount += 1
+                    passwordTotal += merged.count - current.count
+                } else {
+                    failedCount += 1
                 }
             } else {
+                // Secret first; the row is inserted only once it has one.
                 let credential = Credential(domain: item.domain, username: item.username, notes: item.notes)
-                modelContext.insert(credential)
-                if KeychainService.shared.savePasswords(item.passwords, for: credential.id) {
-                    newCount += 1
-                    passwordTotal += item.passwords.count
+                guard keychain.savePasswords(item.passwords, for: credential.id) else {
+                    failedCount += 1
+                    continue
                 }
+                modelContext.insert(credential)
+                newIDs.append(credential.id)
+                newCount += 1
+                passwordTotal += item.passwords.filter { !$0.isEmpty }.count
             }
         }
 
-        try? modelContext.save()
-        if mergedCount > 0 {
-            return "Imported \(newCount) credentials, merged \(mergedCount) (\(passwordTotal) passwords)"
+        if modelContext.hasChanges {
+            do {
+                try modelContext.save()
+            } catch {
+                // None of the new rows exist: remove their secrets so nothing
+                // is orphaned. Merges into existing logins already landed.
+                modelContext.rollback()
+                for id in newIDs { keychain.deletePassword(for: id) }
+                failedCount += newCount
+                newCount = 0
+                let mergedNote = mergedCount > 0 ? " Merged passwords into \(mergedCount) existing logins." : ""
+                return "Couldn't save the new logins (\(failedCount) not imported)." + mergedNote
+            }
         }
-        return "Imported \(newCount) credentials (\(passwordTotal) passwords)"
+        var summary = "Imported \(newCount) credentials"
+        if mergedCount > 0 { summary += ", merged \(mergedCount)" }
+        summary += " (\(passwordTotal) new passwords)"
+        if failedCount > 0 { summary += " · \(failedCount) couldn't be saved" }
+        return summary
     }
 }
 

@@ -16,7 +16,8 @@ extension BrowserView {
     /// Display state for the single-window run — pause outranks whatever the
     /// run was doing when it stopped, exactly as it does on a grid window.
     private var singleRunStatus: RunStatusStyle {
-        viewModel.isRCRPaused ? .paused : viewModel.rcrStatus.runStyle
+        if viewModel.isRCRCaptchaPaused { return .captchaFrozen }
+        return viewModel.isRCRPaused ? .paused : viewModel.rcrStatus.runStyle
     }
 
     var singleQueuePill: some View {
@@ -24,9 +25,9 @@ extension BrowserView {
             title: "RCR",
             titleColor: Cockpit.live,
             statusDotColor: singleRunStatus.color,
-            statusLabel: singleRunStatus.label,
+            statusLabel: singleRunStatus.liveLabel(cooldownSeconds: viewModel.rcrCooldownRemaining),
             isWaitingPulse: !viewModel.isRCRPaused
-                && (viewModel.rcrStatus == .waiting || viewModel.rcrStatus == .filling),
+                && (viewModel.rcrStatus == .waiting || viewModel.rcrStatus == .filling || viewModel.rcrStatus == .coolingDown),
             total: viewModel.rcrTotal,
             completedCount: viewModel.rcrCompletedIDs.count,
             upcoming: viewModel.queueSnapshot(upcomingLimit: 8),
@@ -40,7 +41,11 @@ extension BrowserView {
             isPaused: viewModel.isRCRPaused,
             onTogglePause: { viewModel.toggleRCRPause() },
             onSkip: { viewModel.skipCurrentCredential() },
-            onRetry: { viewModel.retryCurrentPassword() }
+            onRetry: { viewModel.retryCurrentPassword() },
+            isFrozen: viewModel.isRCRCaptchaPaused,
+            isCaptchaFrozen: viewModel.isRCRCaptchaPaused,
+            postResponseDelay: viewModel.rcrPostResponseDelay,
+            onPostResponseDelayChange: { viewModel.setRCRPostResponseDelay($0) }
         )
     }
 
@@ -107,12 +112,18 @@ extension BrowserView {
                 isPausedAll: viewModel.quadController.isQuadRCRPaused,
                 onTogglePauseAll: { viewModel.quadController.toggleQuadRCRPause() },
                 freezeItems: viewModel.quadController.enabledSessions.map {
-                    QuadSummaryBarView.FreezeItem(id: $0.id, isFrozen: $0.isRCRFrozen)
+                    QuadSummaryBarView.FreezeItem(
+                        id: $0.id,
+                        isFrozen: $0.isRCRFrozen,
+                        isCaptchaFrozen: $0.isCaptchaFrozen
+                    )
                 },
                 onToggleFreeze: { id in
                     guard let session = viewModel.quadController.sessions.first(where: { $0.id == id }) else { return }
                     viewModel.quadController.toggleSessionFrozen(session)
-                }
+                },
+                postResponseDelay: viewModel.rcrPostResponseDelay,
+                onPostResponseDelayChange: { viewModel.setRCRPostResponseDelay($0) }
             )
             .onTapGesture {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
@@ -164,12 +175,12 @@ extension BrowserView {
                         statusDotColor: session.displayStatus(
                             isPausedAll: viewModel.quadController.isQuadRCRPaused
                         ).color,
-                        statusLabel: session.displayStatus(
+                        statusLabel: session.displayStatusLabel(
                             isPausedAll: viewModel.quadController.isQuadRCRPaused
-                        ).label,
+                        ),
                         isWaitingPulse: !session.isRCRFrozen
                             && !viewModel.quadController.isQuadRCRPaused
-                            && (session.rcrStatus == .waiting || session.rcrStatus == .filling),
+                            && (session.rcrStatus == .waiting || session.rcrStatus == .filling || session.rcrStatus == .coolingDown),
                         total: session.rcrTotal,
                         completedCount: session.rcrCompletedIDs.count,
                         upcoming: viewModel.quadController.queueSnapshot(for: session, upcomingLimit: 4),
@@ -185,7 +196,10 @@ extension BrowserView {
                         onSkip: { viewModel.quadController.skipCurrentForSession(session) },
                         onRetry: { viewModel.quadController.retryCurrentForSession(session) },
                         isFrozen: session.isRCRFrozen,
-                        onToggleFreeze: { viewModel.quadController.toggleSessionFrozen(session) }
+                        isCaptchaFrozen: session.isCaptchaFrozen,
+                        onToggleFreeze: { viewModel.quadController.toggleSessionFrozen(session) },
+                        postResponseDelay: viewModel.rcrPostResponseDelay,
+                        onPostResponseDelayChange: { viewModel.setRCRPostResponseDelay($0) }
                     )
                 }
             }

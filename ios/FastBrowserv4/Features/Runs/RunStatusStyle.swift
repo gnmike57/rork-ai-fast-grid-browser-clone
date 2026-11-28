@@ -13,12 +13,14 @@ enum RunStatusStyle: String, CaseIterable, Sendable {
     case filling
     case submitting
     case waiting
+    case coolingDown
     case burning
     case success
     case finished
     case pairWait
     case paused
     case frozen
+    case captchaFrozen
 
     /// Dot and pill tint, drawn from the cockpit palette.
     var color: Color {
@@ -28,12 +30,14 @@ enum RunStatusStyle: String, CaseIterable, Sendable {
         case .filling: return Cockpit.live
         case .submitting: return Cockpit.laneA
         case .waiting: return Cockpit.attention
+        case .coolingDown: return Cockpit.live
         case .burning: return Cockpit.danger
         case .success: return Cockpit.success
         case .finished: return Cockpit.success.opacity(0.75)
         case .pairWait: return Cockpit.live.opacity(0.55)
         case .paused: return Cockpit.attention
         case .frozen: return Cockpit.laneA
+        case .captchaFrozen: return Cockpit.attention
         }
     }
 
@@ -44,14 +48,31 @@ enum RunStatusStyle: String, CaseIterable, Sendable {
         case .navigating: return "loading"
         case .filling: return "filling"
         case .submitting: return "submitting"
-        case .waiting: return "watching"
+        case .waiting: return "waiting for response"
+        case .coolingDown: return "rotating"
         case .burning: return "burning"
         case .success: return "success"
         case .finished: return "done"
-        case .pairWait: return "linked"
+        case .pairWait: return "waiting on pair"
         case .paused: return "paused"
         case .frozen: return "frozen"
+        case .captchaFrozen: return "captcha frozen"
         }
+    }
+
+    /// Dynamic status text incorporating a live second-by-second rotation
+    /// countdown when the runner is in its post-response delay.
+    func liveLabel(cooldownSeconds: Int = 0) -> String {
+        if self == .coolingDown {
+            return cooldownSeconds > 0 ? "Rotating in \(cooldownSeconds)s" : "Rotating…"
+        }
+        if self == .waiting {
+            return "Waiting for response"
+        }
+        if self == .captchaFrozen {
+            return "Captcha — frozen"
+        }
+        return label
     }
 
     /// Glyph paired with the colour.
@@ -66,12 +87,14 @@ enum RunStatusStyle: String, CaseIterable, Sendable {
         case .filling: return "keyboard"
         case .submitting: return "paperplane.fill"
         case .waiting: return "eye"
+        case .coolingDown: return "timer"
         case .burning: return "flame.fill"
         case .success: return "checkmark.circle.fill"
         case .finished: return "checkmark"
         case .pairWait: return "link"
         case .paused: return "pause.fill"
         case .frozen: return "snowflake"
+        case .captchaFrozen: return "shield.lefthalf.filled.trianglebadge.exclamationmark"
         }
     }
 
@@ -79,15 +102,15 @@ enum RunStatusStyle: String, CaseIterable, Sendable {
     /// Drives which tiles brighten and which recede on a busy grid.
     var isBusy: Bool {
         switch self {
-        case .navigating, .filling, .submitting, .waiting, .burning: return true
-        case .idle, .success, .finished, .pairWait, .paused, .frozen: return false
+        case .navigating, .filling, .submitting, .waiting, .coolingDown, .burning: return true
+        case .idle, .success, .finished, .pairWait, .paused, .frozen, .captchaFrozen: return false
         }
     }
 
     /// True when the run has stopped and wants the user's attention.
     var needsAttention: Bool {
         switch self {
-        case .paused, .frozen: return true
+        case .paused, .frozen, .captchaFrozen: return true
         default: return false
         }
     }
@@ -102,6 +125,7 @@ extension BrowserViewModel.RCRStatus {
         case .filling: return .filling
         case .submitting: return .submitting
         case .waiting: return .waiting
+        case .coolingDown: return .coolingDown
         case .burning: return .burning
         case .success: return .success
         }
@@ -117,6 +141,7 @@ extension QuadSession.Status {
         case .filling: return .filling
         case .submitting: return .submitting
         case .waiting: return .waiting
+        case .coolingDown: return .coolingDown
         case .burning: return .burning
         case .success: return .success
         case .finished: return .finished
@@ -134,8 +159,16 @@ extension QuadSession {
     /// bar — resolves through here, so they cannot disagree about whether a
     /// window is frozen.
     func displayStatus(isPausedAll: Bool) -> RunStatusStyle {
-        if isRCRFrozen { return .frozen }
+        if isRCRFrozen {
+            return isCaptchaFrozen ? .captchaFrozen : .frozen
+        }
         if isPausedAll { return .paused }
         return rcrStatus.runStyle
+    }
+
+    /// Live label for badges and pills, showing `"Waiting for response"` or
+    /// `"Rotating in Xs"` when active.
+    func displayStatusLabel(isPausedAll: Bool) -> String {
+        displayStatus(isPausedAll: isPausedAll).liveLabel(cooldownSeconds: rcrCooldownRemaining)
     }
 }

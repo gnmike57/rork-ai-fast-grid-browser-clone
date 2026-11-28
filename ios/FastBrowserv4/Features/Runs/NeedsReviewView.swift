@@ -15,6 +15,7 @@ struct NeedsReviewView: View {
     private var store = NeedsReviewStore.shared
     @State private var pendingDelete: NeedsReviewStore.Entry?
     @State private var showDeleteAllConfirmation: Bool = false
+    @State private var deletionError: String?
 
     /// Written out rather than left to the compiler: the private `store`
     /// property makes the synthesised memberwise initialiser private too, so
@@ -95,6 +96,14 @@ struct NeedsReviewView: View {
             } message: {
                 Text("This permanently removes \(pendingDelete?.username ?? "this credential") and its stored password.")
             }
+            .alert("Couldn't finish the delete", isPresented: .init(
+                get: { deletionError != nil },
+                set: { if !$0 { deletionError = nil } }
+            )) {
+                Button("OK", role: .cancel) { deletionError = nil }
+            } message: {
+                Text(deletionError ?? "")
+            }
         }
     }
 
@@ -136,7 +145,12 @@ struct NeedsReviewView: View {
     private func deleteOne(_ entry: NeedsReviewStore.Entry?) {
         guard let entry else { return }
         if let credential = credential(for: entry) {
-            store.confirmDelete(credential, context: modelContext)
+            // A failed delete keeps the row and its queue entry so the user
+            // can retry; only success clears the pending confirmation.
+            if case .failed(let message) = store.confirmDelete(credential, context: modelContext) {
+                deletionError = message
+                return
+            }
         } else {
             store.remove(credentialID: entry.id)
         }
@@ -144,12 +158,18 @@ struct NeedsReviewView: View {
     }
 
     private func deleteAll() {
+        var failures: [String] = []
         for entry in store.entries {
             if let credential = credential(for: entry) {
-                store.confirmDelete(credential, context: modelContext)
+                if case .failed(let message) = store.confirmDelete(credential, context: modelContext) {
+                    failures.append("\(entry.username): \(message)")
+                }
             } else {
                 store.remove(credentialID: entry.id)
             }
+        }
+        if !failures.isEmpty {
+            deletionError = failures.joined(separator: "\n")
         }
     }
 }

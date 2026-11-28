@@ -1,6 +1,9 @@
 import Foundation
+import Security
 
-struct PasswordGeneratorService {
+nonisolated struct PasswordGeneratorService {
+    /// Bound allocations even for callers outside the length-limited UI.
+    static let supportedLengths = 1...4096
     static func generate(
         length: Int = 20,
         includeUppercase: Bool = true,
@@ -8,6 +11,7 @@ struct PasswordGeneratorService {
         includeNumbers: Bool = true,
         includeSymbols: Bool = true
     ) -> String {
+        guard supportedLengths.contains(length) else { return "" }
         var chars = ""
         if includeUppercase { chars += "ABCDEFGHIJKLMNOPQRSTUVWXYZ" }
         if includeLowercase { chars += "abcdefghijklmnopqrstuvwxyz" }
@@ -16,26 +20,32 @@ struct PasswordGeneratorService {
 
         guard !chars.isEmpty else { return "" }
 
-        let charArray = Array(chars)
-        var password = ""
+        let alphabet = Array(chars.utf8)
+        let acceptanceLimit = 256 - (256 % alphabet.count)
+        var output: [UInt8] = []
+        output.reserveCapacity(length)
+        var randomBytes = [UInt8](repeating: 0, count: 128)
 
-        // Fill the byte buffer from the system CSPRNG. Retry on failure — a
-        // zeroed buffer would silently collapse to one repeated character,
-        // which is a catastrophically weak password.
-        var randomBytes = [UInt8](repeating: 0, count: length)
-        var generated = false
-        for _ in 0..<3 where !generated {
-            generated = SecRandomCopyBytes(kSecRandomDefault, length, &randomBytes) == errSecSuccess
+        // Reject the incomplete remainder of the byte range. Every alphabet
+        // index then has exactly the same number of possible source bytes.
+        // A generous finite budget also bounds an abnormal entropy source.
+        for _ in 0..<max(8, length / 8 + 1) {
+            var generated = false
+            for _ in 0..<3 where !generated {
+                generated = randomBytes.withUnsafeMutableBytes { buffer in
+                    guard let baseAddress = buffer.baseAddress else { return false }
+                    return SecRandomCopyBytes(kSecRandomDefault, buffer.count, baseAddress) == errSecSuccess
+                }
+            }
+            guard generated else { return "" }
+            for byte in randomBytes where Int(byte) < acceptanceLimit {
+                output.append(alphabet[Int(byte) % alphabet.count])
+                if output.count == length {
+                    return String(decoding: output, as: UTF8.self)
+                }
+            }
         }
-        guard generated else { return "" }
-
-        for i in 0..<length {
-            // Unbiased index: scale the byte into [0, count) without modulo.
-            let index = Int(UInt32(randomBytes[i]) * UInt32(charArray.count) / 256)
-            password.append(charArray[index])
-        }
-
-        return password
+        return ""
     }
 
     static func calculateStrength(_ password: String) -> PasswordStrength {
@@ -57,7 +67,7 @@ struct PasswordGeneratorService {
     }
 }
 
-enum PasswordStrength: String {
+nonisolated enum PasswordStrength: String {
     case empty = ""
     case weak = "Weak"
     case medium = "Medium"

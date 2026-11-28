@@ -1,7 +1,7 @@
 import Foundation
 
 /// Visual distribution of Site A and Site B across an even-sized browser grid.
-enum DualSiteSplitPattern: String, CaseIterable, Identifiable, Equatable {
+nonisolated enum DualSiteSplitPattern: String, CaseIterable, Identifiable, Equatable, Sendable {
     case horizontal
     case vertical
     case checkerboard

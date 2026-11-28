@@ -10,6 +10,7 @@ struct CredentialFormView: View {
     @State private var notes: String = ""
     @State private var isShowingGenerator: Bool = false
     @State private var generatorTargetIndex: Int = 0
+    @State private var saveError: String?
 
     var body: some View {
         Form {
@@ -93,6 +94,14 @@ struct CredentialFormView: View {
                     .disabled(!isValid)
             }
         }
+        .alert(
+            "Couldn't Save",
+            isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveError ?? "")
+        }
         .sheet(isPresented: $isShowingGenerator) {
             NavigationStack {
                 PasswordGeneratorView(onSelect: { generated in
@@ -117,10 +126,21 @@ struct CredentialFormView: View {
             username: username,
             notes: notes.isEmpty ? nil : notes
         )
-        modelContext.insert(credential)
         let cleaned = passwords.filter { !$0.isEmpty }
-        _ = KeychainService.shared.savePasswords(cleaned, for: credential.id)
-        try? modelContext.save()
-        dismiss()
+        // Secret first: a row is only inserted once its password is stored,
+        // and a failed row save removes the stored secret again.
+        guard KeychainService.shared.savePasswords(cleaned, for: credential.id) else {
+            saveError = "The password couldn't be stored securely. Nothing was saved."
+            return
+        }
+        modelContext.insert(credential)
+        do {
+            try modelContext.save()
+            dismiss()
+        } catch {
+            modelContext.rollback()
+            KeychainService.shared.deletePassword(for: credential.id)
+            saveError = "The login couldn't be saved. Nothing was stored — please try again."
+        }
     }
 }

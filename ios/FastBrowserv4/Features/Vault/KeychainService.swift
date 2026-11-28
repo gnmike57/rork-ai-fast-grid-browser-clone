@@ -14,6 +14,26 @@ nonisolated enum KeychainDeletionResult: Sendable, Equatable {
     }
 }
 
+/// A typed read, so callers that read-modify-write or back up a secret can
+/// tell "nothing stored" apart from "could not read" and "unreadable".
+nonisolated enum KeychainReadResult: Sendable, Equatable {
+    case found([String])
+    case notFound
+    case failed(OSStatus)
+    /// An item exists but its payload could not be decoded.
+    case corrupt
+
+    /// Passwords when the read is conclusive (found or definitely absent);
+    /// nil when acting on the result could lose data.
+    var conclusivePasswords: [String]? {
+        switch self {
+        case .found(let passwords): return passwords
+        case .notFound: return []
+        case .failed, .corrupt: return nil
+        }
+    }
+}
+
 nonisolated final class KeychainService: Sendable {
     static let shared = KeychainService()
     private let serviceIdentifier = "com.fastfillbrowser.credentials"
@@ -67,20 +87,15 @@ nonisolated final class KeychainService: Sendable {
         getPasswords(for: credentialID).first
     }
 
+    /// Lenient read for fill paths: any failure reads as "no passwords".
+    /// Callers that write back or back up a secret must use
+    /// `readPasswords(for:)` instead.
     func getPasswords(for credentialID: String) -> [String] {
-        guard let raw = readRawString(for: credentialID) else { return [] }
-        if raw.hasPrefix(multiPrefix) {
-            let json = String(raw.dropFirst(multiPrefix.count))
-            if let data = json.data(using: .utf8),
-               let arr = try? JSONDecoder().decode([String].self, from: data) {
-                return arr
-            }
-            return []
-        }
-        return [raw]
+        if case .found(let passwords) = readPasswords(for: credentialID) { return passwords }
+        return []
     }
 
-    private func readRawString(for credentialID: String) -> String? {
+    func readPasswords(for credentialID: String) -> KeychainReadResult {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: serviceIdentifier,
@@ -91,9 +106,29 @@ nonisolated final class KeychainService: Sendable {
 
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return .notFound }
+        guard status == errSecSuccess else { return .failed(status) }
+        guard let data = result as? Data, let raw = String(data: data, encoding: .utf8) else {
+            return .corrupt
+        }
+        if raw.hasPrefix(multiPrefix) {
+            let json = String(raw.dropFirst(multiPrefix.count))
+            guard let jsonData = json.data(using: .utf8),
+                  let list = try? JSONDecoder().decode([String].self, from: jsonData) else {
+                return .corrupt
+            }
+            return .found(list)
+        }
+        return .found([raw])
+    }
 
-        guard status == errSecSuccess, let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+    /// Puts a backup taken with `readPasswords` back exactly: rewrites the
+    /// stored list, or deletes the item if nothing was stored before.
+    @discardableResult
+    func restore(_ backup: [String], for credentialID: String) -> Bool {
+        let kept = backup.filter { !$0.isEmpty }
+        if kept.isEmpty { return deletePasswordResult(for: credentialID).isSuccessful }
+        return savePasswords(kept, for: credentialID)
     }
 
     func batchGetPasswords(for credentialIDs: [String]) -> [String: [String]] {

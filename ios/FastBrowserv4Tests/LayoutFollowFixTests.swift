@@ -3,6 +3,7 @@ import Testing
 @testable import FastBrowserv4
 
 /// The layout and follow-the-leader bookkeeping rules fixed in this pass.
+@MainActor
 struct LayoutFollowFixTests {
 
     // MARK: - Honest dual-site splits

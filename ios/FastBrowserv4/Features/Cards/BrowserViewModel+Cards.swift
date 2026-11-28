@@ -52,14 +52,9 @@ extension BrowserViewModel {
             let summary: CardFillSummary
             if self.isQuadMode {
                 let session = self.quadController.focusedSession
-                let outcome = await self.quadController.fillCard(in: session)
-                summary = CardFillSummary(
-                    windows: outcome.reason == "no-webview" || outcome.reason == "no-card" ? 0 : 1,
-                    windowsWithFields: outcome.didFindFields ? 1 : 0,
-                    found: outcome.found,
-                    filled: outcome.filled,
-                    missingCards: outcome.reason == "no-card" ? 1 : 0
-                )
+                var focused = CardFillSummary()
+                focused.record(await self.quadController.fillCard(in: session))
+                summary = focused
             } else {
                 summary = await self.fillCardInSingleWindow()
             }
@@ -92,11 +87,25 @@ extension BrowserViewModel {
             showToast("No card saved yet — add one in Cards", force: true)
             return
         }
-        vault.isAutoFillArmed.toggle()
-        showToast(
-            vault.isAutoFillArmed ? "Auto-fill armed for checkouts" : "Auto-fill off",
-            force: true
-        )
+        if vault.isAutoFillArmed {
+            vault.isAutoFillArmed = false
+            CardFillTasks.shared.cancelAll()
+            showToast("Auto-fill off", force: true)
+            return
+        }
+        // Arming approves only the sites on screen right now. Anything else
+        // needs one manual fill while armed before it fills by itself.
+        let urls: [URL?] = isQuadMode
+            ? quadController.cardWindowOrder.map { $0.webView?.url }
+            : [cardFillWebView?.url]
+        vault.isAutoFillArmed = true
+        let added = vault.approveAutoFillSites(for: urls)
+        if let first = added.first {
+            let more = added.count > 1 ? " +\(added.count - 1)" : ""
+            showToast("Auto-fill armed for \(first)\(more)", force: true)
+        } else {
+            showToast("Auto-fill armed — fill once on a secure checkout to approve it", force: true)
+        }
     }
 
     /// The single-window path: position 0 in the window order is the only
@@ -108,16 +117,26 @@ extension BrowserViewModel {
         guard let webView = cardFillWebView else {
             return CardFillSummary()
         }
-        let outcome = await CardFillService.fill(
-            payload,
-            in: webView,
-            timeout: runSpeedProfile.followLeaderActionTimeout.seconds
-        )
-        return CardFillSummary(
-            windows: 1,
-            windowsWithFields: outcome.didFindFields ? 1 : 0,
-            found: outcome.found,
-            filled: outcome.filled
-        )
+        let timeout = runSpeedProfile.followLeaderActionTimeout.seconds
+        let outcome = await CardFillTasks.shared.run(
+            "single",
+            fallback: CardFillOutcome(reason: "not-allowed")
+        ) { [weak webView] in
+            guard let webView else { return CardFillOutcome(reason: "no-webview") }
+            let url = webView.url
+            guard let origin = SessionTransferService.normalizedOrigin(url) else {
+                return CardFillOutcome(reason: "not-allowed")
+            }
+            let outcome = await CardFillService.fill(
+                payload, in: webView, expectedOrigin: origin, timeout: timeout
+            )
+            if outcome.didFindFields, CardVault.shared.isAutoFillArmed {
+                CardVault.shared.approveAutoFillSites(for: [url])
+            }
+            return outcome
+        }.value
+        var summary = CardFillSummary()
+        summary.record(outcome)
+        return summary
     }
 }

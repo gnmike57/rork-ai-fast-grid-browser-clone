@@ -59,13 +59,37 @@ struct CardsView: View {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Auto-fill on checkout")
-                            Text("Fills by itself whenever a page with card fields loads.")
+                            Text("Fills by itself on approved secure sites. Fill once by hand on a checkout to approve it.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     } icon: {
                         Image(systemName: "wand.and.sparkles")
                             .foregroundStyle(Color.cardGold)
+                    }
+                }
+
+                if vault.isAutoFillArmed {
+                    if vault.autoFillSites.isEmpty {
+                        Text("No sites approved yet.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(vault.autoFillSites, id: \.self) { site in
+                            HStack {
+                                Image(systemName: "lock.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(site)
+                                    .font(.subheadline)
+                                Spacer()
+                                Button("Remove", role: .destructive) {
+                                    vault.removeAutoFillSite(site)
+                                }
+                                .font(.caption)
+                                .buttonStyle(.borderless)
+                            }
+                        }
                     }
                 }
             }
@@ -92,7 +116,7 @@ struct CardsView: View {
                     }
                 }
             } footer: {
-                Text("Card numbers and security codes are stored in the device keychain, never in the app's database and never sent anywhere.")
+                Text("Card numbers and security codes are stored in the device keychain, never in the app's database. They leave the keychain only when you fill a page, and only into that page.")
             }
         }
         .navigationTitle("Cards")
@@ -142,7 +166,15 @@ struct CardsView: View {
             titleVisibility: .visible
         ) {
             Button("Delete", role: .destructive) {
-                if let card = pendingDelete { vault.deleteCard(card) }
+                if let card = pendingDelete {
+                    if card.id == revealedCardID {
+                        revealedCardID = nil
+                        revealedNumber = ""
+                    }
+                    if !vault.deleteCard(card) {
+                        errorMessage = "This card couldn't be deleted. Its details are still saved — try again."
+                    }
+                }
                 pendingDelete = nil
             }
             Button("Cancel", role: .cancel) { pendingDelete = nil }
@@ -471,8 +503,10 @@ struct CardsView: View {
     }
 
     private func deleteAt(_ offsets: IndexSet) {
-        for index in offsets where cards.indices.contains(index) {
-            vault.deleteCard(cards[index])
-        }
+        // Swipe-to-delete goes through the same confirmation as the row
+        // menu: an accidental swipe must not be able to delete a card and
+        // its keychain secrets in one gesture.
+        guard let index = offsets.first, cards.indices.contains(index) else { return }
+        pendingDelete = cards[index]
     }
 }

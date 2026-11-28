@@ -18,6 +18,7 @@ struct QuadSummaryBarView: View {
     struct FreezeItem: Identifiable {
         let id: String      // session id, e.g. "S3"
         let isFrozen: Bool
+        var isCaptchaFrozen: Bool = false
     }
 
     let isDual: Bool
@@ -33,6 +34,8 @@ struct QuadSummaryBarView: View {
     var onTogglePauseAll: () -> Void = {}
     var freezeItems: [FreezeItem] = []
     var onToggleFreeze: (String) -> Void = { _ in }
+    var postResponseDelay: Double = SettingsKey.defaultPostResponseDelay
+    var onPostResponseDelayChange: ((Double) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -48,6 +51,36 @@ struct QuadSummaryBarView: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
+                if let onPostResponseDelayChange {
+                    Menu {
+                        Section("Post-Response Delay (1–10s)") {
+                            ForEach([1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 7.0, 10.0], id: \.self) { seconds in
+                                Button {
+                                    onPostResponseDelayChange(seconds)
+                                } label: {
+                                    HStack {
+                                        Text(String(format: "%.1fs after response", seconds))
+                                        if abs(postResponseDelay - seconds) < 0.05 {
+                                            Image(systemName: "checkmark")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "timer")
+                                .font(.system(size: 9, weight: .bold))
+                            Text(String(format: "%.1fs", postResponseDelay))
+                                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                        }
+                        .foregroundStyle(Cockpit.attention)
+                        .padding(.horizontal, 7)
+                        .frame(height: 26)
+                        .background(Capsule().fill(Cockpit.attention.opacity(0.14)))
+                    }
+                    .accessibilityLabel(String(format: "Post-response delay %.1f seconds", postResponseDelay))
+                }
                 if anyRunning || isPausedAll {
                     Button(action: onTogglePauseAll) {
                         Image(systemName: isPausedAll ? "play.fill" : "pause.fill")
@@ -60,27 +93,44 @@ struct QuadSummaryBarView: View {
                     .accessibilityLabel(isPausedAll ? "Resume all windows" : "Pause all windows")
                 }
                 if !freezeItems.isEmpty {
+                    let hasCaptchaFreeze = freezeItems.contains(where: { $0.isCaptchaFrozen })
                     Menu {
                         ForEach(freezeItems) { item in
                             Button {
                                 onToggleFreeze(item.id)
                             } label: {
                                 Label(
-                                    item.isFrozen ? "\(item.id) · frozen" : "\(item.id) · running",
-                                    systemImage: item.isFrozen ? "play.slash.fill" : "snowflake"
+                                    item.isCaptchaFrozen
+                                        ? "\(item.id) · Captcha — frozen"
+                                        : (item.isFrozen ? "\(item.id) · frozen" : "\(item.id) · running"),
+                                    systemImage: item.isCaptchaFrozen
+                                        ? "exclamationmark.shield.fill"
+                                        : (item.isFrozen ? "play.slash.fill" : "snowflake")
                                 )
                             }
                         }
                     } label: {
-                        Image(systemName: freezeItems.contains(where: { $0.isFrozen }) ? "snowflake" : "snowflake.circle")
+                        Image(
+                            systemName: hasCaptchaFreeze
+                                ? "exclamationmark.shield.fill"
+                                : (freezeItems.contains(where: { $0.isFrozen }) ? "snowflake" : "snowflake.circle")
+                        )
                             .font(.caption.bold())
                             .foregroundStyle(
-                                freezeItems.contains(where: { $0.isFrozen })
-                                    ? AnyShapeStyle(Color.indigo)
-                                    : AnyShapeStyle(.secondary)
+                                hasCaptchaFreeze
+                                    ? AnyShapeStyle(Cockpit.attention)
+                                    : (freezeItems.contains(where: { $0.isFrozen })
+                                        ? AnyShapeStyle(Color.indigo)
+                                        : AnyShapeStyle(.secondary))
                             )
                             .frame(width: 30, height: 26)
-                            .background(Capsule().fill(Color.primary.opacity(0.06)))
+                            .background(
+                                Capsule().fill(
+                                    hasCaptchaFreeze
+                                        ? Cockpit.attention.opacity(0.2)
+                                        : Color.primary.opacity(0.06)
+                                )
+                            )
                     }
                     .accessibilityLabel("Freeze windows")
                 }

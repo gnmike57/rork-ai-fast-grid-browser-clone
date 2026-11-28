@@ -4,6 +4,7 @@ import Testing
 
 /// Regression suite for the run cockpit: speed-math bounds, pause/freeze
 /// state, site-pacing learning caps, and the cross-credential guard.
+@MainActor
 struct CockpitRegressionTests {
 
     // MARK: - Speed math stays inside watchdog bounds
@@ -109,5 +110,139 @@ struct CockpitRegressionTests {
         #expect(SpeedProfile.saved == .turbo)
         SpeedProfile.saved = .normal
         #expect(SpeedProfile.saved == .normal)
+    }
+
+    // MARK: - Post-Response Delay & Live Status
+
+    @Test
+    func postResponseDelayClampsToValidRange() {
+        #expect(SettingsKey.clampedPostResponseDelay(0.1) == 1.0)
+        #expect(SettingsKey.clampedPostResponseDelay(1.0) == 1.0)
+        #expect(SettingsKey.clampedPostResponseDelay(2.0) == 2.0)
+        #expect(SettingsKey.clampedPostResponseDelay(3.24) == 3.0)
+        #expect(SettingsKey.clampedPostResponseDelay(3.26) == 3.5)
+        #expect(SettingsKey.clampedPostResponseDelay(10.0) == 10.0)
+        #expect(SettingsKey.clampedPostResponseDelay(25.0) == 10.0)
+    }
+
+    @Test
+    func runStatusLiveLabelsMatchSpec() {
+        #expect(RunStatusStyle.waiting.liveLabel() == "Waiting for response")
+        #expect(RunStatusStyle.coolingDown.liveLabel(cooldownSeconds: 3) == "Rotating in 3s")
+        #expect(RunStatusStyle.coolingDown.liveLabel(cooldownSeconds: 0) == "Rotating…")
+        #expect(RunStatusStyle.captchaFrozen.liveLabel() == "Captcha — frozen")
+    }
+
+    @Test
+    func captchaAndSecurityChallengeDetection() {
+        let payloadWithCaptcha: [String: Any] = ["hasCaptcha": true]
+        let normalDecision = SuccessJudgeEngine.Decision.local(
+            status: .review,
+            verdict: "local",
+            confidence: 0.2,
+            reason: "timeout"
+        )
+        #expect(SuccessJudgeEngine.isCaptchaOrSecurityChallenge(
+            payload: payloadWithCaptcha,
+            decision: normalDecision,
+            ocrCategory: nil
+        ))
+
+        let cloudflarePayload: [String: Any] = [
+            "textSnippet": "Verify you are human before proceeding — Cloudflare Ray ID"
+        ]
+        #expect(SuccessJudgeEngine.isCaptchaOrSecurityChallenge(
+            payload: cloudflarePayload,
+            decision: normalDecision,
+            ocrCategory: nil
+        ))
+
+        let cleanPayload: [String: Any] = ["textSnippet": "Welcome back to your dashboard"]
+        #expect(!SuccessJudgeEngine.isCaptchaOrSecurityChallenge(
+            payload: cleanPayload,
+            decision: normalDecision,
+            ocrCategory: .success
+        ))
+    }
+
+    @Test
+    func multiWindowSubmitStaggerGrowsWithWindowOrder() {
+        let first = QuadController.submitStaggerDelaySeconds(windowIndex: 0, activeWindowCount: 8, speedProfile: .normal)
+        let fourth = QuadController.submitStaggerDelaySeconds(windowIndex: 3, activeWindowCount: 8, speedProfile: .normal)
+        let eighth = QuadController.submitStaggerDelaySeconds(windowIndex: 7, activeWindowCount: 8, speedProfile: .normal)
+        #expect(first == 0)
+        #expect(fourth > 0)
+        #expect(eighth > fourth)
+        #expect(eighth <= 2.4)
+    }
+
+    // MARK: - 4–12 Window Vault Distribution (Single-Site & Dual-Site)
+
+    @Test @MainActor
+    func singleSiteVaultDistributesEvenlyAcross4To12Windows() {
+        let vaultItems = Array(0..<100)
+        for gridSize in [WindowGridSize.four, .six, .eight, .nine, .twelve] {
+            let count = gridSize.rawValue
+            let slices = QuadController.roundRobinSlices(vaultItems, windowCount: count)
+            #expect(slices.count == count)
+            let totalAssigned = slices.reduce(0) { $0 + $1.count }
+            #expect(totalAssigned == vaultItems.count)
+            let counts = slices.map(\.count)
+            if let minCount = counts.min(), let maxCount = counts.max() {
+                #expect(maxCount - minCount <= 1, "Uneven distribution for \(count) windows: \(counts)")
+            }
+        }
+    }
+
+    @Test @MainActor
+    func dualSiteSpreadsFullVaultEquallyTwiceAcrossWindows() {
+        let controller = QuadController()
+        let vaultItems = Array(0..<100)
+        let urlA = URL(string: "https://site-a.example.com/login")!
+        let urlB = URL(string: "https://site-b.example.com/login")!
+
+        // Specifically verify 100 vault items on 8 windows:
+        // 4 lanes × 25 = 25 credentials in every one of the 8 windows (100 on Site A + 100 on Site B).
+        controller.setGridSize(.eight)
+        controller.applyDualSiteTargets(urlA: urlA, urlB: urlB, pattern: .horizontal)
+        #expect(controller.laneCount == 4)
+        #expect(controller.enabledSessions.count == 8)
+
+        let eightWindowLaneSlices = QuadController.roundRobinSlices(vaultItems, windowCount: controller.laneCount)
+        #expect(eightWindowLaneSlices.count == 4)
+        for lane in 0..<controller.laneCount {
+            let slice = eightWindowLaneSlices[lane]
+            #expect(slice.count == 25)
+            let (sessionA, sessionB) = controller.lanePair(lane)
+            #expect(sessionA.targetSiteIndex == 0)
+            #expect(sessionB.targetSiteIndex == 1)
+            #expect(sessionA.index != sessionB.index)
+        }
+        let totalSiteA = eightWindowLaneSlices.reduce(0) { $0 + $1.count }
+        let totalSiteB = eightWindowLaneSlices.reduce(0) { $0 + $1.count }
+        #expect(totalSiteA == 100)
+        #expect(totalSiteB == 100)
+
+        // Verify all 4–12 window grid sizes in Dual-Site mode:
+        for gridSize in [WindowGridSize.four, .six, .eight, .nine, .twelve] {
+            controller.setGridSize(gridSize)
+            controller.applyDualSiteTargets(urlA: urlA, urlB: urlB, pattern: controller.dualSiteSplitPattern)
+
+            let enabled = controller.enabledSessions
+            let siteACount = enabled.filter { $0.targetSiteIndex == 0 }.count
+            let siteBCount = enabled.filter { $0.targetSiteIndex == 1 }.count
+            #expect(siteACount == siteBCount, "Grid \(gridSize.rawValue) has unequal A/B windows")
+            #expect(controller.laneCount == siteACount)
+
+            let laneSlices = QuadController.roundRobinSlices(vaultItems, windowCount: controller.laneCount)
+            #expect(laneSlices.count == controller.laneCount)
+            let counts = laneSlices.map(\.count)
+            if let minCount = counts.min(), let maxCount = counts.max() {
+                #expect(maxCount - minCount <= 1, "Grid \(gridSize.rawValue) lane slices uneven: \(counts)")
+            }
+            // Full vault is covered on Site A and covered again on Site B
+            let coveredPerSite = laneSlices.flatMap { $0 }.sorted()
+            #expect(coveredPerSite == vaultItems)
+        }
     }
 }

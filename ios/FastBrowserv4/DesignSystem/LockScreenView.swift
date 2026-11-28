@@ -3,8 +3,9 @@ import LocalAuthentication
 
 struct LockScreenView: View {
     let biometricService: BiometricService
-    @State private var isAuthenticating: Bool = false
-    @State private var showError: Bool = false
+    var automaticallyAuthenticate: Bool = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var authenticationTask: Task<Void, Never>?
     @State private var pulseCount: Int = 0
 
     var body: some View {
@@ -35,8 +36,12 @@ struct LockScreenView: View {
                 authenticate()
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: biometricIcon)
-                    Text("Unlock with \(biometricService.biometricName)")
+                    if biometricService.isAuthenticating {
+                        ProgressView().tint(.white)
+                    } else {
+                        Image(systemName: biometricIcon)
+                    }
+                    Text(biometricService.isAuthenticating ? "Authenticating…" : "Unlock with \(biometricService.biometricName)")
                 }
                 .font(.headline)
                 .frame(maxWidth: .infinity)
@@ -45,13 +50,15 @@ struct LockScreenView: View {
             .buttonStyle(.borderedProminent)
             .tint(Cockpit.live)
             .padding(.horizontal, 32)
-            .disabled(isAuthenticating)
+            .disabled(biometricService.isAuthenticating)
 
-            if showError {
-                Text("Authentication failed. Try again.")
-                    .font(.caption)
+            if let error = biometricService.authenticationError {
+                Text(error)
+                    .font(.callout)
                     .foregroundStyle(.red)
-                    .transition(.opacity)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+                    .accessibilityLabel("Unlock unavailable. \(error)")
             }
 
             Spacer()
@@ -61,7 +68,16 @@ struct LockScreenView: View {
         .background(Color(.systemBackground))
         .task {
             biometricService.checkBiometricAvailability()
-            authenticate()
+            if automaticallyAuthenticate {
+                if !reduceMotion { pulseCount += 1 }
+                _ = await biometricService.authenticate()
+            }
+        }
+        .onDisappear {
+            authenticationTask?.cancel()
+            authenticationTask = nil
+            // The service cancels only this task's attempt. A disappearing old
+            // lock view must not invalidate a newer authentication context.
         }
     }
 
@@ -76,16 +92,12 @@ struct LockScreenView: View {
     }
 
     private func authenticate() {
-        isAuthenticating = true
-        showError = false
-        pulseCount += 1
-
-        Task {
-            let success = await biometricService.authenticate()
-            isAuthenticating = false
-            if !success {
-                withAnimation { showError = true }
-            }
+        guard !biometricService.isAuthenticating else { return }
+        authenticationTask?.cancel()
+        if !reduceMotion { pulseCount += 1 }
+        authenticationTask = Task {
+            biometricService.checkBiometricAvailability()
+            _ = await biometricService.authenticate()
         }
     }
 }

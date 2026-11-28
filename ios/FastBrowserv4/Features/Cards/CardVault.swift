@@ -17,6 +17,7 @@ final class CardVault {
     private static let modeKey = "cardFillMode"
     private static let offsetKey = "cardRotationOffset"
     private static let autoFillKey = "cardAutoFillArmed"
+    private static let autoFillSitesKey = "cardAutoFillSites.v1"
 
     /// Non-secret snapshots in assignment order. Secrets are fetched from the
     /// keychain only at fill time.
@@ -33,11 +34,25 @@ final class CardVault {
     private(set) var rotationOffset: Int
 
     /// When armed, a window fills its card by itself as soon as a page with
-    /// card fields finishes loading.
+    /// card fields finishes loading — but only on an approved site (see
+    /// `autoFillSites`). Disarming clears the approvals, so re-arming always
+    /// starts from an explicit choice.
     var isAutoFillArmed: Bool {
         didSet {
             guard oldValue != isAutoFillArmed else { return }
             UserDefaults.standard.set(isAutoFillArmed, forKey: Self.autoFillKey)
+            if !isAutoFillArmed { autoFillSites = [] }
+        }
+    }
+
+    /// Sites (lowercased hosts, `www.` stripped) where armed auto-fill may
+    /// run. A host matches its site exactly or as a subdomain, and only over
+    /// HTTPS. A page that merely *looks* like a checkout on any other site
+    /// never receives card details without a manual fill.
+    private(set) var autoFillSites: [String] {
+        didSet {
+            guard oldValue != autoFillSites else { return }
+            UserDefaults.standard.set(autoFillSites, forKey: Self.autoFillSitesKey)
         }
     }
 
@@ -47,7 +62,47 @@ final class CardVault {
         let defaults = UserDefaults.standard
         mode = CardFillMode(rawValue: defaults.string(forKey: Self.modeKey) ?? "") ?? .rotate
         rotationOffset = defaults.integer(forKey: Self.offsetKey)
+        autoFillSites = defaults.stringArray(forKey: Self.autoFillSitesKey) ?? []
         isAutoFillArmed = defaults.bool(forKey: Self.autoFillKey)
+    }
+
+    // MARK: - Auto-fill approvals
+
+    /// The approval key for a URL: its lowercased host without `www.`, or nil
+    /// for anything that is not an HTTPS page with a host.
+    nonisolated static func autoFillSite(for url: URL?) -> String? {
+        guard let url, url.scheme?.lowercased() == "https",
+              var host = url.host?.lowercased(), !host.isEmpty else { return nil }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        return host.isEmpty ? nil : host
+    }
+
+    nonisolated static func host(_ host: String, matchesSite site: String) -> Bool {
+        host == site || host.hasSuffix("." + site)
+    }
+
+    /// True when armed auto-fill may write into a page at `url`.
+    func isAutoFillAllowed(for url: URL?) -> Bool {
+        guard isAutoFillArmed, let site = Self.autoFillSite(for: url) else { return false }
+        return autoFillSites.contains { Self.host(site, matchesSite: $0) }
+    }
+
+    /// Approves sites for armed auto-fill. Returns the ones newly added.
+    @discardableResult
+    func approveAutoFillSites(for urls: [URL?]) -> [String] {
+        var added: [String] = []
+        for url in urls {
+            guard let site = Self.autoFillSite(for: url),
+                  !autoFillSites.contains(where: { Self.host(site, matchesSite: $0) }),
+                  !added.contains(site) else { continue }
+            added.append(site)
+        }
+        if !added.isEmpty { autoFillSites = (autoFillSites + added).sorted() }
+        return added
+    }
+
+    func removeAutoFillSite(_ site: String) {
+        autoFillSites.removeAll { $0 == site }
     }
 
     var count: Int { records.count }
@@ -71,7 +126,9 @@ final class CardVault {
             records = try modelContext.fetch(descriptor).map(\.record)
         } catch {
             Self.log.error("wallet fetch failed: \(error.localizedDescription, privacy: .public)")
-            records = []
+            // Keep the last known wallet. Blanking the list on a transient
+            // fetch failure would make fills and the window map act as if
+            // every card had been deleted.
         }
         clampOffset()
     }
@@ -174,7 +231,13 @@ final class CardVault {
             return false
         }
         modelContext.insert(card)
-        save()
+        guard save() else {
+            // Roll the pending insert back so an unsaved row can't linger and
+            // reappear on the next fetch.
+            modelContext.delete(card)
+            CardKeychainService.shared.delete(for: card.id)
+            return false
+        }
         refresh()
         return true
     }
@@ -195,24 +258,52 @@ final class CardVault {
             for: card.id
         )
         guard stored else { return false }
+        // Snapshot the current row so a failed save restores exactly what
+        // the user started with instead of leaving a half-updated card.
+        let previousName = card.cardholderName
+        let previousLast4 = card.last4
+        let previousBrand = card.brandRaw
+        let previousMonth = card.expMonth
+        let previousYear = card.expYear
+        let previousUpdated = card.updatedAt
         card.cardholderName = cardholderName.trimmingCharacters(in: .whitespacesAndNewlines)
         card.last4 = CardNumber.last4(digits)
         card.brandRaw = CardBrand.detect(from: digits).rawValue
         card.expMonth = expMonth
         card.expYear = expYear
         card.updatedAt = Date()
-        save()
+        guard save() else {
+            card.cardholderName = previousName
+            card.last4 = previousLast4
+            card.brandRaw = previousBrand
+            card.expMonth = previousMonth
+            card.expYear = previousYear
+            card.updatedAt = previousUpdated
+            return false
+        }
         refresh()
         return true
     }
 
-    func deleteCard(_ card: SavedCard) {
-        guard let modelContext else { return }
-        CardKeychainService.shared.delete(for: card.id)
+    /// Deletes the keychain secrets first and only removes the row when that
+    /// succeeded, so a failed keychain delete can never leave a card that
+    /// silently fills blanks. Returns false when nothing was deleted.
+    @discardableResult
+    func deleteCard(_ card: SavedCard) -> Bool {
+        guard let modelContext else { return false }
+        let keychainResult = CardKeychainService.shared.deleteResult(for: card.id)
+        guard keychainResult.isSuccessful else {
+            Self.log.error("keychain delete failed — card row kept")
+            return false
+        }
         modelContext.delete(card)
-        save()
+        guard save() else {
+            Self.log.error("wallet save failed after keychain delete — retry the delete to clear the row")
+            return false
+        }
         resequence()
         refresh()
+        return true
     }
 
     /// Duplicates a card, secrets included, and drops the copy directly after
@@ -233,7 +324,11 @@ final class CardVault {
             existing.sortOrder += 1
         }
         modelContext.insert(copy)
-        save()
+        guard save() else {
+            modelContext.delete(copy)
+            CardKeychainService.shared.delete(for: copy.id)
+            return false
+        }
         refresh()
         return true
     }
@@ -264,12 +359,15 @@ final class CardVault {
         save()
     }
 
-    private func save() {
-        guard let modelContext else { return }
+    @discardableResult
+    private func save() -> Bool {
+        guard let modelContext else { return false }
         do {
             try modelContext.save()
+            return true
         } catch {
             Self.log.error("wallet save failed: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 }

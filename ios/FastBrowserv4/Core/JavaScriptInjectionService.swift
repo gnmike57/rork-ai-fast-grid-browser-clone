@@ -278,6 +278,90 @@ struct JavaScriptInjectionService {
         /// Single source of truth for "what does this page say happened".
         /// The RCR observer and the one-shot snapshot both read through this,
         /// so the two can no longer drift apart.
+        if (!window.__ffb_netTrackerInstalled) {
+            window.__ffb_netTrackerInstalled = true;
+            window.__ffb_inFlightRequests = 0;
+            window.__ffb_lastNetActivityAt = 0;
+            window.__ffb_submitAt = 0;
+            window.__ffb_lastMutationAt = Date.now();
+            var markStart = function() {
+                window.__ffb_inFlightRequests = Math.max(0, (window.__ffb_inFlightRequests || 0)) + 1;
+                window.__ffb_lastNetActivityAt = Date.now();
+                var released = false;
+                var release = function() {
+                    if (released) return;
+                    released = true;
+                    window.__ffb_inFlightRequests = Math.max(0, (window.__ffb_inFlightRequests || 1) - 1);
+                    window.__ffb_lastNetActivityAt = Date.now();
+                };
+                setTimeout(release, 6000);
+                return release;
+            };
+            try {
+                if (typeof window.fetch === 'function') {
+                    var origFetch = window.fetch;
+                    window.fetch = function() {
+                        var done = markStart();
+                        try {
+                            var p = origFetch.apply(this, arguments);
+                            if (p && typeof p.then === 'function') {
+                                p.then(done, done);
+                            } else {
+                                done();
+                            }
+                            return p;
+                        } catch (e) {
+                            done();
+                            throw e;
+                        }
+                    };
+                }
+            } catch (e) {}
+            try {
+                if (typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype) {
+                    var origSend = XMLHttpRequest.prototype.send;
+                    XMLHttpRequest.prototype.send = function() {
+                        var done = markStart();
+                        try {
+                            this.addEventListener('loadend', done, { once: true });
+                            this.addEventListener('error', done, { once: true });
+                            this.addEventListener('abort', done, { once: true });
+                        } catch (e) {
+                            done();
+                        }
+                        return origSend.apply(this, arguments);
+                    };
+                }
+            } catch (e) {}
+        }
+
+        window.__ffb_isPageBusy = function() {
+            try {
+                var now = Date.now();
+                var submitAt = window.__ffb_submitAt || 0;
+                var sinceSubmit = submitAt > 0 ? (now - submitAt) : 999999;
+                if (document.readyState === 'loading') return true;
+                // Bound network-wait to 4.2s after submit so long-polling or
+                // background analytics never hold the runner hostage.
+                if (sinceSubmit <= 4200 && (window.__ffb_inFlightRequests || 0) > 0) {
+                    return true;
+                }
+                if (sinceSubmit <= 4200) {
+                    var busyEls = document.querySelectorAll(
+                        '[aria-busy="true"], [data-loading="true"], button[disabled][class*="load" i], ' +
+                        'button[class*="loading" i], [role="progressbar"], .spinner, .loading-spinner, ' +
+                        '[class*="spinner" i], [class*="loader" i]'
+                    );
+                    for (var i = 0; i < busyEls.length && i < 25; i++) {
+                        if (window.__ffb_isVisible && window.__ffb_isVisible(busyEls[i])) {
+                            return true;
+                        }
+                    }
+                }
+            } catch (e) {}
+            return false;
+        };
+
         window.__ffb_readPageState = function() {
             var passField = null;
             try { passField = window.__ffb_bestPassword(); } catch (e) {}
@@ -316,13 +400,18 @@ struct JavaScriptInjectionService {
             try {
                 hasCaptcha = window.__ffb_hasAny(lower, ['are you a robot', 'verify you are human',
                                                          "verify you're human", 'not a robot',
-                                                         'complete the captcha'])
-                    || document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], .g-recaptcha, .h-captcha, #cf-challenge-running') != null;
+                                                         'complete the captcha', 'complete the security check',
+                                                         'checking your browser', 'security challenge'])
+                    || document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare.com"], .g-recaptcha, .h-captcha, .cf-turnstile, #cf-challenge-running, #challenge-running, #challenge-form') != null;
             } catch (e) {}
             var hasTwoFactor = window.__ffb_hasAny(lower, [
                 'two-factor', 'two factor', '2-step', 'two-step',
                 'verification code', 'authentication code', 'one-time code', 'one time passcode'
             ]);
+            var isBusy = false;
+            try { isBusy = window.__ffb_isPageBusy ? !!window.__ffb_isPageBusy() : false; } catch (e) {}
+            var inFlight = 0;
+            try { inFlight = Math.max(0, window.__ffb_inFlightRequests || 0); } catch (e) {}
             var path = '/';
             var url = '';
             try { path = window.location.pathname || '/'; url = window.location.href; } catch (e) {}
@@ -335,6 +424,8 @@ struct JavaScriptInjectionService {
                 hasError: hasError,
                 hasCaptcha: hasCaptcha,
                 hasTwoFactor: hasTwoFactor,
+                isBusy: isBusy,
+                inFlightRequests: inFlight,
                 isHomepage: (path === '' || path === '/'),
                 url: url
             };
@@ -583,6 +674,8 @@ struct JavaScriptInjectionService {
 
         return """
         (function() {
+            window.__ffb_submitAt = Date.now();
+            window.__ffb_lastMutationAt = Date.now();
             const btn = window.__ffb_findSubmit ? window.__ffb_findSubmit('\(sel)') : null;
             if (btn) { btn.click(); return JSON.stringify({ submitted: true }); }
             const form = document.querySelector('form');
@@ -623,47 +716,84 @@ struct JavaScriptInjectionService {
     }
 
     /// Installs a MutationObserver that posts page state to native via the
-    /// `rcrObserver` script-message handler. Idempotent — a previous observer
-    /// is disconnected before a new one is attached. The script also fires an
-    /// initial state ping so the runner sees the post-submit page even when
-    /// no further DOM mutations occur.
+    /// `rcrObserver` script-message handler once the post-submit response has
+    /// settled (in-flight fetch/XHR requests and loading spinners finished,
+    /// DOM mutations quiet, and a paint frame flushed). Idempotent — a previous
+    /// observer is disconnected before a new one is attached.
     static func rcrInstallObserverScript() -> String {
         return """
         (function() {
             try {
                 if (window.__ffb_rcrObserver) { try { window.__ffb_rcrObserver.disconnect(); } catch(e){} }
                 if (window.__ffb_rcrTimer) { try { clearTimeout(window.__ffb_rcrTimer); } catch(e){} }
-                // Both readers share window.__ffb_readPageState, so the
-                // observer and the one-shot snapshot can never disagree
-                // about what the same page says.
-                var send = function() {
+                var installedAt = Date.now();
+                if (!window.__ffb_submitAt || (installedAt - window.__ffb_submitAt) > 10000) {
+                    window.__ffb_submitAt = installedAt;
+                }
+                window.__ffb_lastMutationAt = installedAt;
+                var postNow = function(state) {
                     try {
-                        if (!window.__ffb_readPageState) return;
-                        var state = window.__ffb_readPageState();
-                        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.rcrObserver) {
-                            window.webkit.messageHandlers.rcrObserver.postMessage(state);
+                        var deliver = function() {
+                            try {
+                                if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.rcrObserver) {
+                                    window.webkit.messageHandlers.rcrObserver.postMessage(state);
+                                }
+                            } catch (e) {}
+                        };
+                        // Flush one paint cycle (with a 50ms fallback for offscreen
+                        // or throttled tiles) so the WebView snapshot captures the
+                        // newly rendered response rather than the pre-paint frame.
+                        var sent = false;
+                        var once = function() { if (sent) return; sent = true; deliver(); };
+                        if (typeof window.requestAnimationFrame === 'function') {
+                            window.requestAnimationFrame(function() { setTimeout(once, 20); });
                         }
+                        setTimeout(once, 60);
                     } catch (e) {}
                 };
-                // A terminal page (disabled / success / an error banner) is
-                // reported the moment it appears instead of after the full
-                // debounce, so a decided attempt never pays the settle cost.
-                var debounced = function() {
-                    if (window.__ffb_rcrTimer) { clearTimeout(window.__ffb_rcrTimer); }
-                    var quick = false;
+                var evaluate = function() {
                     try {
-                        if (window.__ffb_readPageState) {
-                            var s = window.__ffb_readPageState();
-                            quick = !!(s.hasDisabled || s.hasTempDisabled || s.hasWelcome ||
-                                       s.hasSuccess || s.hasError || s.hasCaptcha || s.hasTwoFactor);
+                        if (!window.__ffb_readPageState) return;
+                        var now = Date.now();
+                        var state = window.__ffb_readPageState();
+                        var elapsed = now - installedAt;
+                        var quietFor = now - (window.__ffb_lastMutationAt || installedAt);
+                        var isTerminal = !!(state.hasDisabled || state.hasTempDisabled || state.hasWelcome ||
+                                            state.hasSuccess || state.hasError || state.hasCaptcha || state.hasTwoFactor ||
+                                            (state.isHomepage && !state.hasPassword));
+                        // Wait if the site is still actively processing the submit
+                        // (in-flight XHR/fetch or visible loading spinner), up to
+                        // a 4.2s ceiling so background polling never hangs the run.
+                        if (state.isBusy && elapsed < 4200) {
+                            window.__ffb_rcrTimer = setTimeout(evaluate, 140);
+                            return;
                         }
+                        // Give newly-mutated DOM a brief quiet window to finish
+                        // rendering error/welcome banners before snapshotting.
+                        var minQuiet = isTerminal ? 140 : 280;
+                        if (quietFor < minQuiet && elapsed < 4200) {
+                            window.__ffb_rcrTimer = setTimeout(evaluate, Math.max(60, minQuiet - quietFor));
+                            return;
+                        }
+                        // On the initial post-submit check with no terminal signal
+                        // yet, allow a short grace window for async XHR/fetch to
+                        // kick off before reporting "still on login".
+                        if (!isTerminal && elapsed < 520) {
+                            window.__ffb_rcrTimer = setTimeout(evaluate, 160);
+                            return;
+                        }
+                        postNow(state);
                     } catch (e) {}
-                    window.__ffb_rcrTimer = setTimeout(send, quick ? 60 : 450);
+                };
+                var debounced = function() {
+                    window.__ffb_lastMutationAt = Date.now();
+                    if (window.__ffb_rcrTimer) { clearTimeout(window.__ffb_rcrTimer); }
+                    window.__ffb_rcrTimer = setTimeout(evaluate, 120);
                 };
                 var obs = new MutationObserver(debounced);
                 obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true });
                 window.__ffb_rcrObserver = obs;
-                setTimeout(send, 350);
+                window.__ffb_rcrTimer = setTimeout(evaluate, 260);
                 return JSON.stringify({ installed: true });
             } catch (e) {
                 return JSON.stringify({ installed: false, error: String(e) });
@@ -710,12 +840,74 @@ struct JavaScriptInjectionService {
                     hasDisabled: hasDisabled,
                     hasTempDisabled: hasTempDisabled,
                     hasSuccess: false,
+                    isBusy: false,
+                    inFlightRequests: 0,
                     isHomepage: isHomepage,
                     url: window.location.href
                 });
             } catch (e) {
-                return JSON.stringify({ hasPassword: false, hasWelcome: false, hasDisabled: false, hasTempDisabled: false, hasSuccess: false, isHomepage: false, url: '' });
+                return JSON.stringify({ hasPassword: false, hasWelcome: false, hasDisabled: false, hasTempDisabled: false, hasSuccess: false, isBusy: false, inFlightRequests: 0, isHomepage: false, url: '' });
             }
+        })();
+        """
+    }
+
+    /// Async script (for `callAsyncJavaScript`) that waits until the page's
+    /// post-submit response has finished loading (no in-flight fetch/XHR,
+    /// no visible loading spinners, and DOM mutations quiet for `quietMs`),
+    /// then waits one paint frame and returns the settled page state JSON.
+    static func waitForResponseSettleScript(maxWaitMs: Int = 3600, quietMs: Int = 200) -> String {
+        return """
+        return await (function() {
+            return new Promise(function(resolve) {
+                var startedAt = Date.now();
+                var lastMutAt = Date.now();
+                var obs = null;
+                var done = false;
+                var finish = function() {
+                    if (done) return;
+                    done = true;
+                    try { if (obs) obs.disconnect(); } catch (e) {}
+                    var readNow = function() {
+                        try {
+                            if (window.__ffb_readPageState) return JSON.stringify(window.__ffb_readPageState());
+                        } catch (e) {}
+                        return JSON.stringify({ hasPassword: false, hasWelcome: false, hasDisabled: false, hasTempDisabled: false, hasSuccess: false, isBusy: false, isHomepage: false, url: location.href });
+                    };
+                    var resolved = false;
+                    var deliver = function() {
+                        if (resolved) return;
+                        resolved = true;
+                        resolve(readNow());
+                    };
+                    if (typeof window.requestAnimationFrame === 'function') {
+                        window.requestAnimationFrame(function() { setTimeout(deliver, 20); });
+                    }
+                    setTimeout(deliver, 60);
+                };
+                try {
+                    obs = new MutationObserver(function() { lastMutAt = Date.now(); });
+                    obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true });
+                } catch (e) {}
+                var check = function() {
+                    if (done) return;
+                    var now = Date.now();
+                    var elapsed = now - startedAt;
+                    var quiet = now - lastMutAt;
+                    var busy = false;
+                    try { busy = window.__ffb_isPageBusy ? !!window.__ffb_isPageBusy() : false; } catch (e) {}
+                    if (elapsed >= \(maxWaitMs)) {
+                        finish();
+                        return;
+                    }
+                    if (!busy && quiet >= \(quietMs)) {
+                        finish();
+                        return;
+                    }
+                    setTimeout(check, 90);
+                };
+                setTimeout(check, 80);
+            });
         })();
         """
     }

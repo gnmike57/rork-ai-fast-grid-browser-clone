@@ -12,6 +12,7 @@ import Foundation
 import CoreGraphics
 @testable import FastBrowserv4
 
+@MainActor
 struct CardAutofillTests {
 
     // MARK: - Assignment: rotate
@@ -465,6 +466,7 @@ struct CardAutofillTests {
 }
 
 /// The three Follow the Leader issues the 6- and 8-window review turned up.
+@MainActor
 struct FollowLeaderReviewFixTests {
 
     private let canvas = CGSize(width: 393, height: 852)

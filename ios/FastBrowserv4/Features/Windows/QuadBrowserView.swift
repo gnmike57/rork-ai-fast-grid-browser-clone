@@ -673,7 +673,12 @@ struct QuadBrowserView: View {
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 0)
-                    .strokeBorder(isFocused ? Cockpit.live : .clear, lineWidth: 2)
+                    .strokeBorder(
+                        session.isCaptchaFrozen
+                            ? Cockpit.attention
+                            : (isFocused ? Cockpit.live : .clear),
+                        lineWidth: session.isCaptchaFrozen ? 2.5 : 2
+                    )
             )
             .contentShape(Rectangle())
             .onTapGesture {
@@ -700,8 +705,9 @@ struct QuadBrowserView: View {
     @ViewBuilder
     private func cellBadge(_ session: QuadSession) -> some View {
         let status = session.displayStatus(isPausedAll: controller.isQuadRCRPaused)
+        let liveLabel = session.displayStatusLabel(isPausedAll: controller.isQuadRCRPaused)
         let dense = controller.gridSize.rawValue >= 9
-        let wantsAttention = status.needsAttention || session.flMisfireCount > 0
+        let wantsAttention = status.needsAttention || session.flMisfireCount > 0 || status == .coolingDown
         VStack {
             HStack {
                 HStack(spacing: dense ? 4 : 6) {
@@ -716,20 +722,12 @@ struct QuadBrowserView: View {
                             .font(.system(size: dense ? 10 : 9, weight: .black, design: .rounded))
                             .foregroundStyle(session.targetSiteIndex == 0 ? Cockpit.laneA : Cockpit.laneB)
                     }
-                    // The word alongside the colour, so the state survives
-                    // being shrunk and is readable without separating cyan
-                    // from green. Dropped only on the very densest grids,
-                    // where the icon and colour still carry it.
-                    //
-                    // `dense` starts at 9, so the old `!dense || <= 9` could
-                    // never be false for 9 and never true for 12 or 16 — the
-                    // second half was dead and the rule actually read "under
-                    // 9". Stated once, at the size it was meant to be.
-                    if controller.gridSize.rawValue <= 9 {
-                        Text(status.label)
+                    if controller.gridSize.rawValue <= 12 || status.needsAttention || status == .coolingDown {
+                        Text(liveLabel)
                             .font(.system(size: 9, weight: .bold, design: .rounded))
                             .foregroundStyle(status.color)
                             .lineLimit(1)
+                            .contentTransition(.numericText())
                     }
                     if session.rcrTotal > 0 {
                         Text("\(min(session.rcrIndex, session.rcrTotal))/\(session.rcrTotal)")

@@ -5,19 +5,26 @@ struct ContentView: View {
     @State private var biometricService = BiometricService()
 
     var body: some View {
-        // BrowserView stays in the hierarchy at all times so locking never
-        // destroys its @State (tabs, web views, in-flight RCR runs). When
-        // locked, an opaque cover blocks interaction and visibility instead.
+        let concealed = !biometricService.isUnlocked || scenePhase != .active
+        // Retain sessions, but remove concealed content from interaction and
+        // accessibility. The separate lock window also covers presented sheets.
         ZStack {
             BrowserView()
+                .disabled(concealed)
+                .allowsHitTesting(!concealed)
+                .accessibilityHidden(concealed)
 
-            if !biometricService.isUnlocked {
-                LockScreenView(biometricService: biometricService)
-                    .transition(.opacity)
-                    .zIndex(1)
+            if concealed {
+                Color(.systemBackground).ignoresSafeArea()
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: biometricService.isUnlocked)
+        .background {
+            AppLockPresentation(
+                biometricService: biometricService,
+                isLocked: !biometricService.isUnlocked,
+                isActive: scenePhase == .active
+            )
+        }
         .onChange(of: scenePhase) { _, newPhase in
             // Lock only on a real background transition. `.inactive` fires
             // for Control Center / notification peeks and must not nuke

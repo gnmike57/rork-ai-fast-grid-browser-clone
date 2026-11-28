@@ -55,7 +55,7 @@ class BrowserViewModel {
 
     // MARK: - RCR (run-credentials-run) state
     enum RCRStatus {
-        case idle, navigating, filling, submitting, waiting, burning, success
+        case idle, navigating, filling, submitting, waiting, coolingDown, burning, success
     }
     var isRCRRunning: Bool = false
     var rcrStatus: RCRStatus = .idle
@@ -64,6 +64,21 @@ class BrowserViewModel {
     var rcrCurrentDomain: String = ""
     var rcrCurrentUsername: String = ""
     var rcrBurnFlash: Int = 0
+    /// Live whole-second countdown shown while waiting out the 1–10s
+    /// post-response rotation delay before advancing to the next login.
+    var rcrCooldownRemaining: Int = 0
+    /// True when the single-window runner auto-paused because it hit a
+    /// Captcha or security challenge wall.
+    var isRCRCaptchaPaused: Bool = false
+    /// Configurable 1–10s delay waited after each site response & screenshot
+    /// before rotating to the next login details. Synced with UserDefaults.
+    var rcrPostResponseDelay: Double = SettingsKey.currentPostResponseDelay
+
+    func setRCRPostResponseDelay(_ seconds: Double) {
+        let clamped = SettingsKey.clampedPostResponseDelay(seconds)
+        rcrPostResponseDelay = clamped
+        UserDefaults.standard.set(clamped, forKey: SettingsKey.rcrPostResponseDelay)
+    }
     /// True while the runner is performing the configured extra submits
     /// (sure-login). All RCR actions — result observation, advancing,
     /// burning — are paused until this clears.
@@ -513,6 +528,7 @@ class BrowserViewModel {
         // The deck's window navigates on its own frozen store so the
         // replayed login keeps its cookies.
         if isReplayMode, let tab = replayTab {
+            SessionTransferService.shared.clearPendingIfNavigatingAway(storeID: tab.dataStoreID, to: validURL)
             tab.url = validURL
             tab.lastURL = validURL
             tab.webView?.load(URLRequest(url: validURL))
@@ -533,6 +549,7 @@ class BrowserViewModel {
         }
 
         guard let tab = activeTab else { return }
+        SessionTransferService.shared.clearPendingIfNavigatingAway(storeID: tab.dataStoreID, to: validURL)
         tab.url = validURL
         tab.lastURL = validURL
         tab.webView?.load(URLRequest(url: validURL))
@@ -556,28 +573,47 @@ class BrowserViewModel {
     /// `file:`/`data:`/`about:` and friends are rejected outright so local
     /// or inline content can never load inside a web view that carries our
     /// script message handlers.
-    nonisolated static func resolveURL(from trimmed: String) -> URL? {
+    nonisolated static func resolveURL(from input: String) -> URL? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let address = resolveSiteURL(from: trimmed) { return address }
+        // Explicit unsupported schemes and malformed absolute URLs are not
+        // web searches. A host with a numeric port was handled above.
+        guard URLComponents(string: trimmed)?.scheme == nil else { return nil }
+        var search = URLComponents(string: searchEngineBaseURL)
+        search?.queryItems = [URLQueryItem(name: "q", value: trimmed)]
+        // Search engines interpret '+' as a space in form-style queries.
+        let encodedQuery = search?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        search?.percentEncodedQuery = encodedQuery
+        return search?.url
+    }
+
+    /// Site configuration must accept addresses only, never a search URL.
+    nonisolated static func resolveSiteURL(from input: String) -> URL? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
         let lower = trimmed.lowercased()
-        let url: URL?
-        if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
-            url = URL(string: trimmed) ?? encodedURL(from: trimmed)
-        } else if looksLikeHost(trimmed) {
-            url = URL(string: "https://\(trimmed)") ?? encodedURL(from: "https://\(trimmed)")
+        let candidate: String
+        if lower.hasPrefix("https://") || lower.hasPrefix("http://") {
+            candidate = trimmed
         } else {
-            let query = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? trimmed
-            url = URL(string: "\(searchEngineBaseURL)q=\(query)")
+            guard looksLikeHost(trimmed) else { return nil }
+            candidate = "https://" + trimmed
         }
-        guard let validURL = url,
-              let scheme = validURL.scheme?.lowercased(),
-              scheme == "http" || scheme == "https" else { return nil }
-        return validURL
+        guard let components = URLComponents(string: candidate),
+              let host = components.host, !host.isEmpty,
+              host.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+              components.user == nil, components.password == nil else { return nil }
+        if let port = components.port, !(1...65535).contains(port) { return nil }
+        return components.url
     }
 
     nonisolated private static var searchEngineBaseURL: String {
         switch UserDefaults.standard.string(forKey: "defaultSearchEngine") ?? "Google" {
-        case "DuckDuckGo": return "https://duckduckgo.com/?q="
-        case "Bing": return "https://www.bing.com/search?q="
-        default: return "https://www.google.com/search?q="
+        case "DuckDuckGo": return "https://duckduckgo.com/"
+        case "Bing": return "https://www.bing.com/search"
+        default: return "https://www.google.com/search"
         }
     }
 
@@ -850,18 +886,14 @@ class BrowserViewModel {
         startSessionClone(externalWebView: nil, announceSuccess: false)
     }
 
-    nonisolated private static func looksLikeHost(_ s: String) -> Bool {
-        if s.contains(" ") { return false }
-        if s.hasPrefix("[") { return true }
-        if s.contains(".") { return true }
-        let head = s.split(separator: "/").first.map(String.init) ?? s
-        let hostPart = head.split(separator: ":").first.map(String.init) ?? head
-        return hostPart.lowercased() == "localhost"
-    }
-
-    nonisolated private static func encodedURL(from s: String) -> URL? {
-        s.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed)
-            .flatMap(URL.init(string:))
+    nonisolated private static func looksLikeHost(_ input: String) -> Bool {
+        guard input.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return false }
+        let authority = String(input.prefix { $0 != "/" && $0 != "?" && $0 != "#" })
+        guard !authority.contains("@") else { return false }
+        if authority.hasPrefix("[") { return authority.contains("]") }
+        let host = String(authority.prefix { $0 != ":" })
+        guard !host.hasPrefix("."), !host.contains("..") else { return false }
+        return host.contains(".") || host.lowercased() == "localhost"
     }
 
     func goBack() {
@@ -1366,23 +1398,8 @@ class BrowserViewModel {
 
         Task { @MainActor [weak self] in
             guard let self else { return }
-            // Brief settle so SPA login forms finish mounting.
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !self.isRCRRunning, self.activeTab?.id == tab.id else { return }
-
-            let detectRaw = try? await webView.evaluateJavaScript(
-                JavaScriptInjectionService.detectLoginFormScript()
-            )
-            let hasLoginForm: Bool = {
-                if let json = detectRaw as? String,
-                   let data = json.data(using: .utf8),
-                   let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let flag = dict["hasLoginForm"] as? Bool {
-                    return flag
-                }
-                return false
-            }()
-            guard hasLoginForm else { return }
+            let hasLoginForm = await PageSettleService.waitForLoginForm(in: webView)
+            guard !self.isRCRRunning, self.activeTab?.id == tab.id, hasLoginForm else { return }
 
             guard let context = self.modelContext else { return }
             let domainLower = domain.lowercased()
@@ -1495,9 +1512,21 @@ class BrowserViewModel {
             return
         }
         let credential = Credential(domain: domain, username: detectedUsername)
-        context.insert(credential)
-        _ = KeychainService.shared.savePassword(detectedPassword, for: credential.id)
-        showToast("Credential saved for \(domain)")
+        // Secret first; the row only exists once its password does, and a
+        // failed row save removes the secret again.
+        if KeychainService.shared.savePassword(detectedPassword, for: credential.id) {
+            context.insert(credential)
+            do {
+                try context.save()
+                showToast("Credential saved for \(domain)")
+            } catch {
+                context.rollback()
+                KeychainService.shared.deletePassword(for: credential.id)
+                showToast("Couldn’t save the login for \(domain)", force: true)
+            }
+        } else {
+            showToast("Couldn’t store the password securely — nothing saved", force: true)
+        }
         detectedUsername = ""
         detectedPassword = ""
         detectedDomain = ""
@@ -1720,6 +1749,8 @@ class BrowserViewModel {
         // A paused run being stopped must not leave the runner suspended
         // forever on its continuation.
         isRCRPaused = false
+        isRCRCaptchaPaused = false
+        rcrCooldownRemaining = 0
         rcrPauseContinuation?.resume()
         rcrPauseContinuation = nil
         isRCRRunning = false
@@ -1861,13 +1892,16 @@ class BrowserViewModel {
             rcrCurrentDomain = target.host(percentEncoded: false) ?? credential.domain
         }
 
-        let liveURL = activeTab?.webView?.url ?? activeTab?.url
-        if !Self.sameTarget(liveURL, rcrTargetURL), let target = rcrTargetURL {
+        let liveWebViewURL = activeTab?.webView?.url
+        let isStillLoading = activeTab?.isLoading ?? false
+        if !Self.sameTarget(liveWebViewURL, rcrTargetURL) || isStillLoading, let target = rcrTargetURL {
             rcrStatus = .navigating
             rcrAwaitingNavigation = true
             activeTab?.url = target
             activeTab?.lastURL = target
-            activeTab?.webView?.load(URLRequest(url: target))
+            if !Self.sameTarget(liveWebViewURL, target) || !isStillLoading {
+                activeTab?.webView?.load(URLRequest(url: target))
+            }
             // If this load never finishes (dead page, wedged process), the
             // watchdog advances the run instead of stalling forever.
             armRCRWatchdog()
@@ -1932,6 +1966,10 @@ class BrowserViewModel {
         let siteSetting = fetchSiteSetting(for: targetDomain)
 
         rcrStatus = .filling
+        if let webView = activeTab?.webView {
+            _ = await PageSettleService.waitForLoginForm(in: webView)
+            guard isRCRRunning, generation == rcrAttemptGeneration else { return }
+        }
         let fillScript = JavaScriptInjectionService.fillCredentialScript(
             username: credential.username,
             password: password,
@@ -1939,7 +1977,12 @@ class BrowserViewModel {
             passwordSelector: siteSetting?.passwordSelector,
             suppressKeyboard: true
         )
-        let fillResult = try? await activeTab?.webView?.evaluateJavaScript(fillScript)
+        var fillResult = try? await activeTab?.webView?.evaluateJavaScript(fillScript)
+        if FillHealerEngine.fillMissed(fillResult), let webView = activeTab?.webView {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard isRCRRunning, generation == rcrAttemptGeneration else { return }
+            fillResult = try? await webView.evaluateJavaScript(fillScript)
+        }
 
         // Self-healing (Part 3): if the generic selectors missed a field,
         // ask the AI to repair them — verified and bounded, never on
@@ -1954,10 +1997,19 @@ class BrowserViewModel {
                 sessionTag: "single",
                 username: credential.username,
                 password: password,
-                modelContext: context
+                modelContext: context,
+                isCurrent: { [weak self, weak webView] in
+                    guard let self, let webView else { return false }
+                    return self.isRCRRunning
+                        && generation == self.rcrAttemptGeneration
+                        && self.activeTab?.webView === webView
+                }
             )
             healedSubmitSelector = outcome?.submitSelector
         }
+        // Stop, skip or retry may have landed while the fill or repair was
+        // in flight; a superseded attempt must not go on to submit.
+        guard isRCRRunning, generation == rcrAttemptGeneration else { return }
 
         rcrStatus = .submitting
         // A submit control the healer just verified beats the stored one on
@@ -2070,6 +2122,7 @@ class BrowserViewModel {
             cancelRCRWatchdog()
             showToast("Run paused — resumes between attempts")
         } else {
+            isRCRCaptchaPaused = false
             rcrPauseContinuation?.resume()
             rcrPauseContinuation = nil
             if rcrStatus == .waiting || rcrStatus == .navigating {
@@ -2099,6 +2152,8 @@ class BrowserViewModel {
         cancelRCRWatchdog()
         rcrJudging = false
         rcrExtraSubmitsInFlight = false
+        rcrCooldownRemaining = 0
+        isRCRCaptchaPaused = false
         rcrAttemptGeneration &+= 1
         guard let credential = currentRCRCredential() else { return }
         let password = rcrCurrentPasswords[safe: rcrPasswordIndex] ?? ""
@@ -2147,13 +2202,15 @@ class BrowserViewModel {
             showToast("Judging the current attempt — retry in a moment", force: true)
             return
         }
-        guard rcrStatus == .waiting || rcrStatus == .submitting else {
+        guard rcrStatus == .waiting || rcrStatus == .submitting || rcrStatus == .coolingDown else {
             showToast("Retry is available while watching a submit", force: true)
             return
         }
         cancelRCRWatchdog()
         rcrJudging = false
         rcrExtraSubmitsInFlight = false
+        rcrCooldownRemaining = 0
+        isRCRCaptchaPaused = false
         rcrAttemptGeneration &+= 1
         showToast("Retrying \(rcrCurrentUsername)")
         Task { await attemptFill() }
@@ -2241,9 +2298,6 @@ class BrowserViewModel {
         guard isRCRRunning, rcrStatus == .waiting else { return }
         if rcrExtraSubmitsInFlight { return }
         if rcrJudging { return }
-        // NOTE: the watchdog stays armed on purpose — an actionable payload
-        // advances the run (which re-arms), while a page that mutates
-        // without ever resolving still needs the watchdog to fire.
 
         guard let credential = currentRCRCredential() else {
             rcrIndex += 1
@@ -2252,26 +2306,124 @@ class BrowserViewModel {
         }
 
         let password = rcrCurrentPasswords[safe: rcrPasswordIndex] ?? ""
-        let signal = SuccessJudgeEngine.classifyLocal(payload)
+        let credID = credential.id
+        rcrJudging = true
+        cancelRCRWatchdog()
+        Task {
+            await self.resolveAndAdvanceSingleAttempt(
+                payload: payload,
+                credentialID: credID,
+                password: password
+            )
+            self.rcrJudging = false
+        }
+    }
 
+    /// Waits for the site response to finish settling, captures the result
+    /// screenshot while the window is locked, evaluates the outcome (auto-pausing
+    /// on Captcha/security challenge), and counts down the configured 1–10s
+    /// post-response delay before rotating to the next login details.
+    private func resolveAndAdvanceSingleAttempt(
+        payload: [String: Any],
+        credentialID: String,
+        password: String
+    ) async {
+        guard isRCRRunning else { return }
+        guard let credential = currentRCRCredential(), credential.id == credentialID else { return }
+        let generation = rcrAttemptGeneration
+
+        if let webView = activeTab?.webView {
+            _ = try? await webView.evaluateJavaScript(
+                JavaScriptInjectionService.waitForResponseSettleScript(maxWaitMs: 1800, quietMs: 320)
+            )
+        }
+        guard isRCRRunning, generation == rcrAttemptGeneration else { return }
+
+        let signal = SuccessJudgeEngine.classifyLocal(payload)
         switch signal {
         case .disabled:
-            applyLocalDisabled(credential: credential, password: password)
-        case .tempDisabled:
-            applyLocalTempDisabled(credential: credential, password: password)
-        case .stillOnLogin:
+            _ = await captureAndRecordAwaitable(
+                credential: credential,
+                password: password,
+                status: .disabled,
+                payload: payload
+            )
+            guard isRCRRunning, generation == rcrAttemptGeneration else { return }
             ParkedSessionStore.shared.recordFailure()
-            captureAndRecord(credential: credential, password: password, status: .failed)
-            advanceAfterFailure()
-        case .apparentSuccess, .unclear:
-            rcrJudging = true
-            cancelRCRWatchdog()
-            let credID = credential.id
-            Task {
-                await self.judgeAndAdvance(payload: payload, credentialID: credID, password: password)
-                self.rcrJudging = false
+            PermaDisabledStore.shared.markDisabled(credentialID: credential.id)
+            NeedsReviewStore.shared.flag(
+                credentialID: credential.id,
+                username: credential.username,
+                domain: credential.domain,
+                reason: "Showed as disabled during a run"
+            )
+            await waitPostResponseCooldown(generation: generation)
+            guard isRCRRunning, generation == rcrAttemptGeneration else { return }
+            await burnAndAdvance(completedID: credential.id)
+
+        case .tempDisabled:
+            _ = await captureAndRecordAwaitable(
+                credential: credential,
+                password: password,
+                status: .tempDisabled,
+                payload: payload
+            )
+            guard isRCRRunning, generation == rcrAttemptGeneration else { return }
+            if rcrCurrentPasswords.count > 1 {
+                TempDisabledStore.shared.markDisabled(credentialID: credential.id)
+                showToast("Temp-disabled — \(credential.username) (1h cooldown)")
             }
+            await waitPostResponseCooldown(generation: generation)
+            guard isRCRRunning, generation == rcrAttemptGeneration else { return }
+            persistRCRProgress(completedID: credential.id)
+            rcrCompletedIDs.insert(credential.id)
+            rcrIndex += 1
+            rcrPasswordIndex = 0
+            await runCurrentCredential()
+
+        case .stillOnLogin:
+            let hasCaptcha = await captureAndRecordAwaitable(
+                credential: credential,
+                password: password,
+                status: .failed,
+                payload: payload
+            )
+            guard isRCRRunning, generation == rcrAttemptGeneration else { return }
+            ParkedSessionStore.shared.recordFailure()
+            if hasCaptcha {
+                isRCRCaptchaPaused = true
+                setRCRPaused(true)
+                showToast("Captcha / security check detected — run paused", force: true)
+            }
+            await waitPostResponseCooldown(generation: generation)
+            guard isRCRRunning, generation == rcrAttemptGeneration else { return }
+            advanceAfterFailure()
+
+        case .apparentSuccess, .unclear:
+            await judgeAndAdvance(payload: payload, credentialID: credentialID, password: password)
         }
+    }
+
+    /// Counts down the configured 1–10s post-response delay second by second
+    /// after the screenshot has been captured and saved, updating
+    /// `rcrCooldownRemaining` so the run pill shows `"Rotating in Xs"`.
+    private func waitPostResponseCooldown(generation: Int) async {
+        let configured = SettingsKey.clampedPostResponseDelay(rcrPostResponseDelay)
+        guard configured > 0 else { return }
+        rcrStatus = .coolingDown
+        var remainingMs = Int((configured * 1000.0).rounded())
+        while remainingMs > 0 {
+            guard isRCRRunning, generation == rcrAttemptGeneration else {
+                rcrCooldownRemaining = 0
+                return
+            }
+            rcrCooldownRemaining = max(1, Int(ceil(Double(remainingMs) / 1000.0)))
+            let stepMs = min(250, remainingMs)
+            try? await Task.sleep(for: .milliseconds(stepMs))
+            remainingMs -= stepMs
+        }
+        rcrCooldownRemaining = 0
+        await waitIfPaused()
     }
 
     private func applyLocalDisabled(credential: Credential, password: String) {
@@ -2316,10 +2468,11 @@ class BrowserViewModel {
     private func judgeAndAdvance(payload: [String: Any], credentialID: String, password: String) async {
         guard isRCRRunning else { return }
         guard let credential = currentRCRCredential(), credential.id == credentialID else { return }
+        let generation = rcrAttemptGeneration
         // Speed-scaled grace before judging so the page has time to settle
         // into its final state — slower profiles judge later, never sooner.
         try? await Task.sleep(for: runSpeedProfile.judgeGrace)
-        guard isRCRRunning else { return }
+        guard isRCRRunning, generation == rcrAttemptGeneration else { return }
         let webView = activeTab?.webView
         let image = await WebViewSnapshotter.capture(webView)
         let filename: String?
@@ -2344,11 +2497,36 @@ class BrowserViewModel {
             judge: decision
         )
 
+        if SuccessJudgeEngine.isCaptchaOrSecurityChallenge(payload: payload, decision: decision) {
+            isRCRCaptchaPaused = true
+            setRCRPaused(true)
+            showToast("Captcha / security check detected — run paused", force: true)
+        }
+
+        await waitPostResponseCooldown(generation: generation)
+        guard isRCRRunning, generation == rcrAttemptGeneration else { return }
+
         switch decision.status {
         case .disabled:
-            applyLocalDisabled(credential: credential, password: password)
+            ParkedSessionStore.shared.recordFailure()
+            PermaDisabledStore.shared.markDisabled(credentialID: credential.id)
+            NeedsReviewStore.shared.flag(
+                credentialID: credential.id,
+                username: credential.username,
+                domain: credential.domain,
+                reason: "Showed as disabled during a run"
+            )
+            await burnAndAdvance(completedID: credential.id)
         case .tempDisabled:
-            applyLocalTempDisabled(credential: credential, password: password)
+            if rcrCurrentPasswords.count > 1 {
+                TempDisabledStore.shared.markDisabled(credentialID: credential.id)
+                showToast("Temp-disabled — \(credential.username) (1h cooldown)")
+            }
+            persistRCRProgress(completedID: credential.id)
+            rcrCompletedIDs.insert(credential.id)
+            rcrIndex += 1
+            rcrPasswordIndex = 0
+            await runCurrentCredential()
         case .failed, .pending, .skipped:
             ParkedSessionStore.shared.recordFailure()
             advanceAfterFailure()
@@ -2357,7 +2535,7 @@ class BrowserViewModel {
             rcrCompletedIDs.insert(credential.id)
             rcrIndex += 1
             rcrPasswordIndex = 0
-            Task { await runCurrentCredential() }
+            await runCurrentCredential()
         case .success:
             let shouldPark = decision.shouldPark
             persistRCRProgress(completedID: credential.id)
@@ -2374,7 +2552,7 @@ class BrowserViewModel {
                 rcrStatus = .navigating
                 armRCRWatchdog()
             } else {
-                Task { await runCurrentCredential() }
+                await runCurrentCredential()
             }
         }
     }
@@ -2506,8 +2684,8 @@ class BrowserViewModel {
         let settleStart = Date()
         await waitForCookieNoticeIfNeeded(extraBoot: extra)
         guard isRCRRunning else { return }
-        if extra, let webView = activeTab?.webView {
-            await PageSettleService.waitForLoginForm(in: webView)
+        if let webView = activeTab?.webView {
+            _ = await PageSettleService.waitForLoginForm(in: webView)
             guard isRCRRunning else { return }
         }
         // Learn how long this site really took to settle (bounded EMA),
@@ -2620,6 +2798,70 @@ class BrowserViewModel {
             judge: judge
         )
         let _ = image
+    }
+
+    /// Captures the settled response screenshot and saves it to disk BEFORE
+    /// returning so the caller can safely hold the window during capture and
+    /// then run the post-response rotation delay. Returns `true` if a Captcha
+    /// or security challenge was detected in the DOM payload or OCR.
+    private func captureAndRecordAwaitable(
+        credential: Credential,
+        password: String,
+        status: AttemptRecord.Status,
+        payload: [String: Any]? = nil
+    ) async -> Bool {
+        guard let context = modelContext else { return false }
+        let webView = activeTab?.webView
+        let pageURL = webView?.url?.absoluteString
+        let pageTitle = webView?.title
+        let targetDomain = rcrTargetURL?.host(percentEncoded: false)?.lowercased() ?? credential.domain
+        let pwIndex = rcrPasswordIndex + 1
+        let pwTotal = rcrCurrentPasswords.count
+        let credID = credential.id
+        let username = credential.username
+
+        let image = await WebViewSnapshotter.capture(webView)
+        let filename: String?
+        if let image {
+            filename = await ScreenshotStorage.save(image)
+        } else {
+            filename = nil
+        }
+
+        let record = AttemptTrackingService.shared.recordAttempt(
+            context: context,
+            credentialID: credID,
+            username: username,
+            password: password,
+            passwordIndex: pwIndex,
+            passwordTotal: pwTotal,
+            targetDomain: targetDomain,
+            sessionTag: "single",
+            status: status,
+            resultURL: pageURL,
+            resultPageTitle: pageTitle,
+            screenshotFilename: filename
+        )
+
+        var domCaptcha = SuccessJudgeEngine.isCaptchaOrSecurityChallenge(payload: payload)
+        if let image {
+            Task { @MainActor in
+                let result = await ScreenshotOCRService.classify(image)
+                record.ocrCategory = result.category.rawValue
+                try? context.save()
+                if result.category == .captcha && self.isRCRRunning && !self.isRCRPaused {
+                    self.isRCRCaptchaPaused = true
+                    self.setRCRPaused(true)
+                    self.showToast("Captcha / security check detected — run paused", force: true)
+                }
+            }
+        }
+        if !domCaptcha, let title = pageTitle?.lowercased() {
+            if title.contains("just a moment") || title.contains("attention required") || title.contains("security check") {
+                domCaptcha = true
+            }
+        }
+        return domCaptcha
     }
 
     private func captureAndRecord(

@@ -4,16 +4,37 @@ import Foundation
 nonisolated struct CardFillOutcome: Equatable, Sendable {
     /// Card fields the page exposed.
     var found: Int
-    /// Fields actually written. Lower than `found` when a box already held
-    /// the right value, which is a success, not a miss.
+    /// Fields written by this fill. Lower than `found` when a box already
+    /// held the right value, which is a success, not a miss.
     var filled: Int
+    /// Fields whose value was read back after the page's own handlers ran
+    /// and matched the card. `nil` when the fields disappeared before they
+    /// could be read back (for example, the page moved on), so success can
+    /// be neither confirmed nor ruled out.
+    var verified: Int?
     var reason: String
 
     var didFindFields: Bool { found > 0 }
 
-    init(found: Int = 0, filled: Int = 0, reason: String = "") {
+    /// Every found field was confirmed to hold the card's value.
+    var isVerifiedComplete: Bool {
+        guard found > 0, let verified else { return false }
+        return verified >= found
+    }
+
+    /// The native side stopped waiting, but the in-page script may still be
+    /// running and could still write. Reported differently from a failure.
+    var timedOut: Bool { reason == "timeout" }
+    var wasCancelled: Bool { reason == "cancelled" }
+    /// The fill never reached a page it was allowed to write into.
+    var wasSkipped: Bool {
+        ["no-webview", "no-card", "origin-changed", "not-allowed", "superseded"].contains(reason)
+    }
+
+    init(found: Int = 0, filled: Int = 0, verified: Int? = nil, reason: String = "") {
         self.found = found
         self.filled = filled
+        self.verified = verified
         self.reason = reason
     }
 
@@ -22,23 +43,30 @@ nonisolated struct CardFillOutcome: Equatable, Sendable {
             self.init(reason: "unreadable-result")
             return
         }
-        func int(_ any: Any?) -> Int {
+        func int(_ any: Any?) -> Int? {
             if let i = any as? Int { return i }
             if let d = any as? Double { return Int(d) }
             if let n = any as? NSNumber { return n.intValue }
-            return 0
+            return nil
         }
+        let verified = int(dict["verified"])
         self.init(
-            found: int(dict["found"]),
-            filled: int(dict["filled"]),
+            found: max(0, int(dict["found"]) ?? 0),
+            filled: max(0, int(dict["filled"]) ?? 0),
+            verified: verified.map { max(0, $0) },
             reason: dict["reason"] as? String ?? ""
         )
     }
 
+    /// Combines two passes. Verification stays known only when both sides
+    /// were verified; otherwise it is unknown.
     static func + (lhs: CardFillOutcome, rhs: CardFillOutcome) -> CardFillOutcome {
-        CardFillOutcome(
+        let verified: Int?
+        if let l = lhs.verified, let r = rhs.verified { verified = l + r } else { verified = nil }
+        return CardFillOutcome(
             found: lhs.found + rhs.found,
             filled: lhs.filled + rhs.filled,
+            verified: verified,
             reason: lhs.reason.isEmpty ? rhs.reason : lhs.reason
         )
     }
@@ -46,8 +74,9 @@ nonisolated struct CardFillOutcome: Equatable, Sendable {
 
 extension JavaScriptInjectionService {
 
-    /// Body for `callAsyncJavaScript`, called with a single `card` argument
-    /// built from `CardFillPayload.jsArguments`.
+    /// Body for `callAsyncJavaScript`, called with two arguments: `card`,
+    /// built from `CardFillPayload.jsArguments`, and `expectedOrigin`, the
+    /// normalized origin the native side checked (empty to skip the check).
     ///
     /// Deliberately fills and nothing else. There is no click, no
     /// `form.submit()`, no synthesised Enter anywhere in here: putting a card
@@ -56,9 +85,19 @@ extension JavaScriptInjectionService {
     static func cardFillBody() -> String {
         """
         const c = card || {};
+        const wantOrigin = (typeof expectedOrigin === 'string') ? expectedOrigin : '';
 
         const norm = (s) => ((s == null ? '' : '' + s)).trim().toLowerCase();
         const digits = (s) => ((s == null ? '' : '' + s)).replace(/[^0-9]/g, '');
+
+        // The document can change between the native origin check and this
+        // script running. Writing card details into whatever page happens to
+        // be loaded now would defeat the check, so verify it here too.
+        let here = '';
+        try { here = String(location.origin || '').toLowerCase(); } catch (e) { here = ''; }
+        if (wantOrigin && here !== wantOrigin) {
+            return { ok: false, found: 0, filled: 0, verified: 0, reason: 'origin-changed' };
+        }
 
         const vis = (el) => {
             try {
@@ -117,11 +156,13 @@ extension JavaScriptInjectionService {
         // collapse to one haystack, matching the Swift classifier exactly.
         const flatten = (s) => norm(s).replace(/[^a-z0-9]/g, '');
 
-        function autoToken(el) {
+        function autoTokens(el) {
             let raw = '';
             try { raw = norm(el.getAttribute('autocomplete') || el.autocomplete || ''); } catch (e) { raw = ''; }
-            if (!raw) return null;
-            const tokens = raw.split(/\\s+/);
+            return raw ? raw.split(/\\s+/) : [];
+        }
+
+        function autoToken(tokens) {
             for (const t of tokens) {
                 if (t === 'cc-number') return 'number';
                 if (t === 'cc-exp') return 'exp';
@@ -133,14 +174,26 @@ extension JavaScriptInjectionService {
             return null;
         }
 
-        function classify(el) {
-            const token = autoToken(el);
-            if (token) return token;
+        const CARD_CODE_WORDS = ['cvc', 'cvv', 'csc', 'securitycode', 'cardcode', 'cardverification'];
+        // Mirrors CardFieldKind.mentionsOneTimeCode: login/verification code
+        // prompts are vetoed before any card heuristic runs.
+        const OTP_WORDS = ['onetime', 'otp', 'smscode', 'textcode', 'authcode', 'authenticationcode',
+            '2fa', 'twofactor', 'mfa', 'totp', 'passcode', 'logincode', 'signincode',
+            'emailcode', 'confirmationcode', 'verificationcode', 'verifycode'];
 
+        function classify(el) {
+            // Vetoes first — before exact autocomplete tokens — so conflicting
+            // metadata (a password box claiming cc-csc, an OTP box called
+            // "verification code") always fails safe.
             let type = '';
             try { type = norm(el.getAttribute('type') || el.type || ''); } catch (e) {}
             if (type === 'password' || type === 'search' || type === 'hidden' ||
                 type === 'checkbox' || type === 'radio' || type === 'file') return null;
+            const tokens = autoTokens(el);
+            if (tokens.indexOf('one-time-code') >= 0) return null;
+
+            const token = autoToken(tokens);
+            if (token) return token;
 
             const tag = norm(el.tagName);
             const parts = [];
@@ -158,12 +211,18 @@ extension JavaScriptInjectionService {
             const has = (list) => list.some((n) => text.indexOf(n) >= 0);
             const is = (list) => list.indexOf(text) >= 0;
 
+            const cardCode = has(CARD_CODE_WORDS);
+            if (!cardCode && has(OTP_WORDS)) return null;
+
+            const cardContext = has(['card', 'credit', 'payment']);
+
             // Security code first: the phrase usually also contains "card",
-            // which would otherwise drag it into the number branch.
-            if (has(['cvc', 'cvv', 'csc', 'securitycode', 'cardcode', 'cardverification', 'verificationcode'])) return 'cvv';
+            // which would otherwise drag it into the number branch. A generic
+            // "verification code" only counts with explicit card context.
+            if (cardCode) return 'cvv';
+            if (cardContext && has(['verificationcode', 'verificationnumber'])) return 'cvv';
 
             const isExp = has(['exp', 'validthru', 'validuntil', 'goodthru']);
-            const cardContext = has(['card', 'credit', 'payment']);
             const isMonth = has(['month', 'mm', 'mon']);
             const isYear = has(['year', 'yy', 'yr']);
 
@@ -205,11 +264,7 @@ extension JavaScriptInjectionService {
         // Sites that mask or reformat as you type only react to a realistic
         // event burst. A bare `Event('input')` carries no `inputType` or
         // `data` — exactly what an input-masking library keys its reformat
-        // off. Expiry and CVV boxes run one almost universally; a raw card
-        // number box usually doesn't, which is why that field alone looked
-        // fine while the other three silently discarded a value the native
-        // setter had already written in. The trailing InputEvent supplies
-        // both properties.
+        // off. The trailing InputEvent supplies both properties.
         function fire(el, value) {
             const dispatch = (evt) => { try { el.dispatchEvent(evt); } catch (e) {} };
             try { el.focus({ preventScroll: true }); } catch (e) { try { el.focus(); } catch (e2) {} }
@@ -230,14 +285,44 @@ extension JavaScriptInjectionService {
             try { dispatch(new FocusEvent('blur', { bubbles: true })); } catch (e) { dispatch(new Event('blur', { bubbles: true })); }
         }
 
-        function writeInput(el, value) {
-            if (!value) return 'skip';
+        // Numeric kinds compare by digits so a site's own formatting
+        // ("4242 4242 …", "12 / 27") still reads as correct. The name never
+        // does: two different names containing the same digits are not equal.
+        function inputMatches(el, value, numeric) {
             let current = '';
-            try { current = '' + (el.value || ''); } catch (e) {}
+            try { current = '' + (el.value || ''); } catch (e) { return false; }
+            if (norm(current) === norm(value)) return true;
+            if (numeric) {
+                const d = digits(value);
+                return d.length > 0 && digits(current) === d;
+            }
+            return false;
+        }
+
+        function optionMatches(opt, cand) {
+            if (!cand) return false;
+            const wanted = norm(cand);
+            const wantedNum = parseInt(digits(cand), 10);
+            const v = norm(opt.value);
+            const t = norm(opt.textContent);
+            if (v === wanted || t === wanted) return true;
+            return !isNaN(wantedNum) &&
+                (parseInt(digits(v), 10) === wantedNum || parseInt(digits(t), 10) === wantedNum);
+        }
+
+        function selectMatches(el, candidates) {
+            try {
+                const opt = el.options && el.selectedIndex >= 0 ? el.options[el.selectedIndex] : null;
+                if (!opt) return false;
+                return candidates.some((cand) => optionMatches(opt, cand));
+            } catch (e) { return false; }
+        }
+
+        function writeInput(el, value, numeric) {
+            if (!value) return 'skip';
             // Already correct — leave it alone. Rewriting a good value would
             // restart the site's own formatting and validation for nothing.
-            if (norm(current) === norm(value)) return 'already';
-            if (digits(value) && digits(current) === digits(value) && digits(current).length > 0) return 'already';
+            if (inputMatches(el, value, numeric)) return 'already';
             if (!setNative(el, value)) return 'fail';
             fire(el, value);
             return 'filled';
@@ -249,15 +334,8 @@ extension JavaScriptInjectionService {
             if (!options.length) return 'fail';
             for (const cand of candidates) {
                 if (!cand) continue;
-                const wanted = norm(cand);
-                const wantedNum = parseInt(digits(cand), 10);
                 for (let i = 0; i < options.length; i++) {
-                    const opt = options[i];
-                    const v = norm(opt.value);
-                    const t = norm(opt.textContent);
-                    const numericMatch = !isNaN(wantedNum) &&
-                        (parseInt(digits(v), 10) === wantedNum || parseInt(digits(t), 10) === wantedNum);
-                    if (v === wanted || t === wanted || numericMatch) {
+                    if (optionMatches(options[i], cand)) {
                         if (el.selectedIndex === i) return 'already';
                         try { el.selectedIndex = i; } catch (e) { return 'fail'; }
                         fire(el);
@@ -294,11 +372,11 @@ extension JavaScriptInjectionService {
             return current.length > 2 ? c.fullYear : c.shortYear;
         }
 
-        let found = 0;
-        let filled = 0;
-        const docs = documents();
-
-        for (const doc of docs) {
+        // One plan per document, used identically by every pass. Each entry
+        // carries exactly the value its element should hold — including the
+        // per-box chunk of a number split across several short boxes — so a
+        // retry can never put the full number into a four-digit segment.
+        function planDoc(doc) {
             let nodes = [];
             try { nodes = Array.prototype.slice.call(doc.querySelectorAll('input,select')); } catch (e) { nodes = []; }
             const fields = [];
@@ -310,119 +388,121 @@ extension JavaScriptInjectionService {
                     if (!vis(el)) continue;
                     const kind = classify(el);
                     if (!kind) continue;
-                    fields.push({ el: el, kind: kind });
+                    fields.push({ el: el, kind: kind, isSelect: norm(el.tagName) === 'select' });
                 } catch (e) {}
             }
-            if (!fields.length) continue;
+            if (!fields.length) return [];
 
-            // Some checkouts split the number across four short boxes. Only
-            // treat them that way when there really are several, each too
-            // short to hold a full number on its own.
-            const numberFields = fields.filter((f) => f.kind === 'number' && norm(f.el.tagName) !== 'select');
+            const numberFields = fields.filter((f) => f.kind === 'number' && !f.isSelect);
             const segmented = numberFields.length >= 3 &&
                 numberFields.every((f) => { const m = maxLen(f.el); return m > 0 && m <= 6; });
-
+            const chunks = new Map();
             if (segmented) {
                 const all = digits(c.number);
                 let cursor = 0;
                 for (const f of numberFields) {
                     const size = maxLen(f.el) || 4;
-                    const chunk = all.slice(cursor, cursor + size);
+                    chunks.set(f.el, all.slice(cursor, cursor + size));
                     cursor += size;
-                    found += 1;
-                    if (!chunk) continue;
-                    const r = writeInput(f.el, chunk);
-                    if (r === 'filled') filled += 1;
                 }
             }
 
+            const entries = [];
             for (const f of fields) {
-                // Same isolation as the collection pass above: one field's
-                // exception must never silently blackout the rest of the
-                // form. Without this, a throw while writing whichever field
-                // happens to be walked first — commonly the number box,
-                // since it usually sits first in the markup — would look
-                // exactly like "fills the number, skips everything else".
                 try {
                     const el = f.el;
-                    const isSelect = norm(el.tagName) === 'select';
-                    if (segmented && f.kind === 'number' && !isSelect) continue;
-                    found += 1;
-                    let result = 'skip';
-                    if (isSelect) {
-                        if (f.kind === 'month') {
-                            result = writeSelect(el, [c.month, String(parseInt(c.month, 10))]);
-                        } else if (f.kind === 'year') {
-                            result = writeSelect(el, [c.fullYear, c.shortYear]);
-                        } else if (f.kind === 'exp') {
-                            result = writeSelect(el, [c.month + '/' + c.shortYear, c.month + '/' + c.fullYear, c.month + c.shortYear]);
-                        } else if (f.kind === 'name') {
-                            result = writeSelect(el, [c.name]);
-                        }
+                    const entry = { el: el, kind: f.kind, isSelect: f.isSelect, value: '', candidates: [], numeric: f.kind !== 'name' };
+                    if (f.isSelect) {
+                        if (f.kind === 'month') entry.candidates = [c.month, String(parseInt(c.month, 10))];
+                        else if (f.kind === 'year') entry.candidates = [c.fullYear, c.shortYear];
+                        else if (f.kind === 'exp') entry.candidates = [c.month + '/' + c.shortYear, c.month + '/' + c.fullYear, c.month + c.shortYear];
+                        else if (f.kind === 'name') entry.candidates = [c.name];
+                        else continue;
                     } else if (f.kind === 'number') {
-                        result = writeInput(el, digits(c.number));
+                        entry.value = segmented ? (chunks.get(el) || '') : digits(c.number);
                     } else if (f.kind === 'cvv') {
-                        result = writeInput(el, c.cvv);
+                        entry.value = c.cvv;
                     } else if (f.kind === 'name') {
-                        result = writeInput(el, c.name);
+                        entry.value = c.name;
                     } else if (f.kind === 'month') {
-                        result = writeInput(el, c.month);
+                        entry.value = c.month;
                     } else if (f.kind === 'year') {
-                        result = writeInput(el, yearFor(el));
+                        entry.value = yearFor(el);
                     } else if (f.kind === 'exp') {
-                        result = writeInput(el, expiryFor(el));
+                        entry.value = expiryFor(el);
                     }
-                    if (result === 'filled') filled += 1;
+                    entries.push(entry);
                 } catch (e) {}
+            }
+            return entries;
+        }
+
+        function writeEntry(entry) {
+            try {
+                if (entry.isSelect) return writeSelect(entry.el, entry.candidates);
+                return writeInput(entry.el, entry.value, entry.numeric);
+            } catch (e) { return 'fail'; }
+        }
+
+        // An entry with nothing to write (a segment beyond the number's
+        // length, an empty name) is neither a success nor a failure.
+        function isEmptyEntry(entry) {
+            return entry.isSelect ? !entry.candidates.some((x) => !!x) : !entry.value;
+        }
+
+        function entryMatches(entry) {
+            if (entry.isSelect) return selectMatches(entry.el, entry.candidates);
+            return inputMatches(entry.el, entry.value, entry.numeric);
+        }
+
+        const settle = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const written = new Set();
+        let firstFound = 0;
+
+        const docs = documents();
+
+        // Pass 1 — write every planned field.
+        for (const doc of docs) {
+            for (const entry of planDoc(doc)) {
+                if (isEmptyEntry(entry)) continue;
+                firstFound += 1;
+                if (writeEntry(entry) === 'filled') written.add(entry.el);
             }
         }
 
-        // A card number's own input event is commonly what triggers a
-        // site's brand-detection pass, which can re-render or briefly
-        // disable its siblings — exactly the moment a framework swaps in
-        // fresh expiry/CVV/name nodes and orphans the ones just written to,
-        // or the moment a field that started disabled becomes fillable. A
-        // short settle and one fresh, re-queried look (never the stale
-        // `fields` array) rescues anything the first pass missed for either
-        // reason. Cheap when nothing needs it: `writeInput`/`writeSelect`
-        // both no-op in one comparison when a field already holds the right
-        // value.
-        if (found > 0) {
-            await new Promise((resolve) => setTimeout(resolve, 90));
-            for (const doc of docs) {
-                let liveNodes = [];
-                try { liveNodes = Array.prototype.slice.call(doc.querySelectorAll('input,select')); } catch (e) { liveNodes = []; }
-                for (const el of liveNodes) {
-                    try {
-                        if (!vis(el)) continue;
-                        const kind = classify(el);
-                        if (!kind) continue;
-                        const isSelect = norm(el.tagName) === 'select';
-                        let result = 'skip';
-                        if (isSelect) {
-                            if (kind === 'month') result = writeSelect(el, [c.month, String(parseInt(c.month, 10))]);
-                            else if (kind === 'year') result = writeSelect(el, [c.fullYear, c.shortYear]);
-                            else if (kind === 'exp') result = writeSelect(el, [c.month + '/' + c.shortYear, c.month + '/' + c.fullYear, c.month + c.shortYear]);
-                            else if (kind === 'name') result = writeSelect(el, [c.name]);
-                        } else if (kind === 'number') {
-                            result = writeInput(el, digits(c.number));
-                        } else if (kind === 'cvv') {
-                            result = writeInput(el, c.cvv);
-                        } else if (kind === 'name') {
-                            result = writeInput(el, c.name);
-                        } else if (kind === 'month') {
-                            result = writeInput(el, c.month);
-                        } else if (kind === 'year') {
-                            result = writeInput(el, yearFor(el));
-                        } else if (kind === 'exp') {
-                            result = writeInput(el, expiryFor(el));
-                        }
-                        // 'already' here means the first pass's write survived
-                        // the settle — nothing new to count. Only a fresh
-                        // 'filled' means the retry actually rescued a field.
-                        if (result === 'filled') filled += 1;
-                    } catch (e) {}
-                }
+        if (firstFound === 0) {
+            return { ok: true, found: 0, filled: 0, verified: 0, reason: 'no-card-fields' };
+        }
+
+        // A card number's own input event commonly triggers a brand-detection
+        // pass that re-renders or briefly disables its siblings, orphaning the
+        // nodes just written to. A short settle and one fresh, re-planned look
+        // (never the stale entries) rescues anything the first pass missed.
+        await settle(90);
+        if (wantOrigin) {
+            try { here = String(location.origin || '').toLowerCase(); } catch (e) { here = ''; }
+            if (here !== wantOrigin) {
+                return { ok: false, found: firstFound, filled: written.size, verified: null, reason: 'origin-changed' };
+            }
+        }
+        for (const doc of documents()) {
+            for (const entry of planDoc(doc)) {
+                if (isEmptyEntry(entry) || entryMatches(entry)) continue;
+                if (writeEntry(entry) === 'filled') written.add(entry.el);
+            }
+        }
+
+        // Readback — after the page's handlers have had a moment, confirm
+        // what each live field actually holds. A setter that "succeeded" but
+        // was reformatted away or rejected counts as found, not verified.
+        await settle(60);
+        let liveFound = 0;
+        let verified = 0;
+        for (const doc of documents()) {
+            for (const entry of planDoc(doc)) {
+                if (isEmptyEntry(entry)) continue;
+                liveFound += 1;
+                if (entryMatches(entry)) verified += 1;
             }
         }
 
@@ -430,7 +510,12 @@ extension JavaScriptInjectionService {
         // in a card box invites a stray keystroke into it.
         try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
 
-        return { ok: true, found: found, filled: filled, reason: found === 0 ? 'no-card-fields' : '' };
+        if (liveFound === 0) {
+            // The fields vanished (the page advanced or re-rendered them out
+            // of view): nothing left to read back, so don't claim either way.
+            return { ok: true, found: firstFound, filled: written.size, verified: null, reason: 'unverified' };
+        }
+        return { ok: true, found: liveFound, filled: written.size, verified: verified, reason: verified >= liveFound ? '' : 'partial' };
         """
     }
 }

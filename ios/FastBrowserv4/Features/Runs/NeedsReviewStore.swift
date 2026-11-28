@@ -57,17 +57,44 @@ final class NeedsReviewStore {
         save()
     }
 
+    /// Outcome of a confirmed delete. Failures leave every store untouched
+    /// (or restored) so the user can retry instead of losing data silently.
+    enum DeletionOutcome: Equatable {
+        case deleted
+        case failed(String)
+    }
+
     /// Confirms the delete the user asked for: wipes the keychain password
     /// and the SwiftData row, then drops it from the queue. Only ever call
-    /// this after an explicit user confirmation.
-    func confirmDelete(_ credential: Credential, context: ModelContext) {
+    /// this after an explicit user confirmation. The queue entry is dropped
+    /// only after both deletions succeed, so a failed step leaves the flag
+    /// (and the credential) visible for a retry.
+    func confirmDelete(_ credential: Credential, context: ModelContext) -> DeletionOutcome {
         let id = credential.id
-        KeychainService.shared.deletePassword(for: id)
+        // Back the password up first: if the database save fails, the secret
+        // can be put back instead of leaving a row with no password.
+        // An unreadable secret aborts: it could not be put back.
+        guard let backup = KeychainService.shared.readPasswords(for: id).conclusivePasswords else {
+            return .failed("The stored password couldn't be read for a safe backup, so nothing was deleted.")
+        }
+        let keychainResult = KeychainService.shared.deletePasswordResult(for: id)
+        guard keychainResult.isSuccessful else {
+            return .failed("The stored password couldn't be removed from the keychain, so nothing was deleted.")
+        }
         context.delete(credential)
-        try? context.save()
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            let restored = backup.isEmpty || KeychainService.shared.restore(backup, for: id)
+            return .failed(restored
+                ? "The credential couldn't be removed from the vault. Its password was restored — try again."
+                : "The credential couldn't be removed from the vault, and its password couldn't be restored.")
+        }
         entries.removeAll { $0.id == id }
         flaggedThisRun.removeAll { $0.id == id }
         save()
+        return .deleted
     }
 
     /// Drops a stale entry whose credential is already gone some other way

@@ -19,7 +19,7 @@ nonisolated final class CardKeychainService: Sendable {
         guard !digits.isEmpty else { return false }
         let normalized = CardSecrets(
             number: digits,
-            securityCode: secrets.securityCode.filter(\.isNumber)
+            securityCode: secrets.securityCode.filter(CardNumber.isASCIIDigit)
         )
         guard let data = try? JSONEncoder().encode(normalized) else { return false }
 

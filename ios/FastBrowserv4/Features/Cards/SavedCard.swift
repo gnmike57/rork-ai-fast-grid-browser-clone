@@ -132,10 +132,18 @@ nonisolated enum CardBrand: String, CaseIterable, Sendable {
 /// Card-number helpers. Pure string math, kept out of the views so the
 /// formatting and the Luhn check are pinned down by tests.
 nonisolated enum CardNumber {
-    /// Everything that isn't a digit stripped out — spaces, dashes, the
-    /// non-breaking spaces some sites paste in.
+    /// Everything that isn't an ASCII digit stripped out — spaces, dashes,
+    /// the non-breaking spaces some sites paste in. Deliberately ASCII-only:
+    /// `Character.isNumber` also accepts Arabic-Indic digits, fractions and
+    /// Roman numerals, which the injected page script (`/[^0-9]/g`) would
+    /// strip, so native and page code would disagree about the same number.
     static func digits(_ raw: String) -> String {
-        raw.filter(\.isNumber)
+        raw.filter(isASCIIDigit)
+    }
+
+    static func isASCIIDigit(_ character: Character) -> Bool {
+        guard let ascii = character.asciiValue else { return false }
+        return ascii >= 48 && ascii <= 57
     }
 
     static func last4(_ raw: String) -> String {

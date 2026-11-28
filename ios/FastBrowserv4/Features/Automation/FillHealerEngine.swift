@@ -147,23 +147,47 @@ final class FillHealerEngine {
     /// A healed password selector must hit a visible password input — or a
     /// clearly password-named text input (some sites fake it), never anything
     /// else. This is the rail that stops passwords landing in search boxes.
+    /// "pass" alone is not enough: it also matches passport, passenger and
+    /// pass-code fields.
     nonisolated static func passProbeOK(_ probe: ProbeInfo?) -> Bool {
         guard let probe, probe.found == true, probe.visible == true else { return false }
-        guard (probe.tag ?? "") == "input" else { return false }
+        guard (probe.tag ?? "").lowercased() == "input" else { return false }
         let type = (probe.type ?? "").lowercased()
         if type == "password" { return true }
         guard type.isEmpty || type == "text" else { return false }
         let haystack = [probe.name, probe.id, probe.placeholder]
             .compactMap { $0?.lowercased() }
             .joined(separator: " ")
-        return haystack.contains("pass")
+        let named = ["password", "passwd", "pwd", "passwort", "contraseña", "mot de passe"]
+            .contains { haystack.contains($0) }
+        let vetoed = ["passport", "passenger", "passcode", "one-time", "otp"]
+            .contains { haystack.contains($0) }
+        return named && !vetoed
     }
 
-    /// A healed submit selector must hit a visible clickable element.
+    /// A healed submit selector must hit a visible control that actually
+    /// submits or activates: a button, a submit/button/image input, or a
+    /// link. Anything else is dropped and the caller's normal submit runs.
     nonisolated static func submitProbeOK(_ probe: ProbeInfo?) -> Bool {
         guard let probe, probe.found == true, probe.visible == true else { return false }
-        let tag = probe.tag ?? ""
-        return !tag.isEmpty
+        let tag = (probe.tag ?? "").lowercased()
+        let type = (probe.type ?? "").lowercased()
+        switch tag {
+        case "button", "a": return true
+        case "input": return ["submit", "button", "image"].contains(type)
+        default: return false
+        }
+    }
+
+    /// Wraps a page script so it runs only while the document still has
+    /// `origin`; otherwise it evaluates to an aborted marker and writes
+    /// nothing.
+    static func originGuarded(_ script: String, origin: String) -> String {
+        """
+        if ((function(){ try { return window.location.origin === '\(origin.jsEscaped)'; } catch (e) { return false; } })()) {
+        \(script)
+        } else { JSON.stringify({ aborted: true }); }
+        """
     }
 
     // MARK: - The heal
@@ -178,7 +202,8 @@ final class FillHealerEngine {
         sessionTag: String,
         username: String,
         password: String,
-        modelContext: ModelContext
+        modelContext: ModelContext,
+        isCurrent: @escaping @MainActor () -> Bool
     ) async -> HealOutcome? {
         guard Self.fillMissed(fillResult) else { return nil }
         return await healAndRefill(
@@ -187,24 +212,37 @@ final class FillHealerEngine {
             sessionTag: sessionTag,
             username: username,
             password: password,
-            modelContext: modelContext
+            modelContext: modelContext,
+            isCurrent: isCurrent
         )
     }
 
     /// Full repair cycle: outline → AI diagnosis → verify probes → refill →
     /// verify values landed → persist per site + log. Returns nil on ANY
     /// failure; callers keep their previous behavior untouched.
+    ///
+    /// The whole cycle is bound to the document that asked for it: the page
+    /// origin captured at the start, the caller's attempt (`isCurrent`), and
+    /// task cancellation are re-checked after every await, and the refill
+    /// script re-checks the origin inside the page before writing. A repair
+    /// that outlives its attempt or document is dropped, never applied.
     func healAndRefill(
         webView: WKWebView,
         domain: String,
         sessionTag: String,
         username: String,
         password: String,
-        modelContext: ModelContext
+        modelContext: ModelContext,
+        isCurrent: @escaping @MainActor () -> Bool
     ) async -> HealOutcome? {
         let center = IntelligenceCenter.shared
         let target = domain.lowercased()
-        guard isEnabled else { return nil }
+        guard isEnabled, isCurrent(), !Task.isCancelled,
+              let origin = SessionTransferService.normalizedOrigin(webView.url) else { return nil }
+        let stillBound: () -> Bool = { [weak webView] in
+            guard let webView, !Task.isCancelled, isCurrent() else { return false }
+            return SessionTransferService.normalizedOrigin(webView.url) == origin
+        }
         let used = budget[target, default: 0]
         guard used < Self.maxHealsPerDomain else { return nil }
         budget[target] = used + 1
@@ -213,6 +251,7 @@ final class FillHealerEngine {
         guard let rawOutline = try? await webView.evaluateJavaScript(
             JavaScriptInjectionService.pageOutlineScript()
         ) as? String,
+              stillBound(),
               let outlineData = rawOutline.data(using: .utf8),
               let outline = try? JSONDecoder().decode(PageOutline.self, from: outlineData)
         else { return nil }
@@ -258,7 +297,10 @@ final class FillHealerEngine {
             )
             fix = value
             brainLabel = answer.brainDetail
+        } catch is CancellationError {
+            return nil
         } catch {
+            guard stillBound() else { return nil }
             center.log(
                 kind: "heal", domain: domain, sessionTag: sessionTag, brain: "—",
                 summary: "Couldn't diagnose \(domain) — no AI brain answered (all routes unavailable).",
@@ -266,6 +308,10 @@ final class FillHealerEngine {
             )
             return nil
         }
+
+        // The answer may arrive after the attempt was stopped, skipped or
+        // the page navigated: apply nothing in that case.
+        guard stillBound() else { return nil }
 
         let explanation = fix.explanation ?? "Selector repair suggested."
         guard let userSel = fix.usernameSelector, !userSel.isEmpty,
@@ -286,6 +332,7 @@ final class FillHealerEngine {
                 submitSelector: submitSel
             )
         ) as? String,
+              stillBound(),
               let probeData = rawProbe.data(using: .utf8),
               let probes = try? JSONDecoder().decode(Probes.self, from: probeData)
         else { return nil }
@@ -308,14 +355,22 @@ final class FillHealerEngine {
             passwordSelector: passSel,
             suppressKeyboard: true
         )
-        _ = try? await webView.evaluateJavaScript(refill)
-        guard let rawVerify = try? await webView.evaluateJavaScript(
-            JavaScriptInjectionService.verifyFillScript(usernameSelector: userSel, passwordSelector: passSel)
-        ) as? String,
+        guard stillBound() else { return nil }
+        let rawRefill = try? await webView.evaluateJavaScript(Self.originGuarded(refill, origin: origin))
+        if let text = rawRefill as? String, text.contains("\"aborted\"") { return nil }
+        guard stillBound(),
+              let rawVerify = try? await webView.evaluateJavaScript(
+                Self.originGuarded(
+                    JavaScriptInjectionService.verifyFillScript(usernameSelector: userSel, passwordSelector: passSel),
+                    origin: origin
+                )
+              ) as? String,
+              stillBound(),
               let verifyData = rawVerify.data(using: .utf8),
               let verify = try? JSONDecoder().decode(VerifyResult.self, from: verifyData),
               verify.userFilled == true, verify.passFilled == true
         else {
+            guard stillBound() else { return nil }
             center.log(
                 kind: "heal", domain: domain, sessionTag: sessionTag, brain: brainLabel,
                 summary: "Repair didn't stick — the fields were still empty after the AI's fix. \(explanation)",

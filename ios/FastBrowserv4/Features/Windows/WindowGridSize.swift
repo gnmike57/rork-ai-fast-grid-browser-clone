@@ -2,7 +2,7 @@ import Foundation
 
 /// The available multi-window tiling layouts. Every size uses the same
 /// isolated browser cell; only the window count and grid shape change.
-enum WindowGridSize: Int, CaseIterable, Identifiable, Equatable {
+nonisolated enum WindowGridSize: Int, CaseIterable, Identifiable, Equatable, Sendable {
     case four = 4
     case six = 6
     case eight = 8

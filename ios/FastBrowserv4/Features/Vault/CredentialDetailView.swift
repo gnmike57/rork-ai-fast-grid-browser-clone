@@ -148,7 +148,13 @@ struct CredentialDetailView: View {
             }
         }
         .task {
-            passwords = KeychainService.shared.getPasswords(for: credential.id)
+            switch KeychainService.shared.readPasswords(for: credential.id) {
+            case .found(let stored): passwords = stored
+            case .notFound: passwords = []
+            case .failed, .corrupt:
+                passwords = []
+                operationErrorMessage = "The saved passwords for this login couldn't be read. Editing now would replace them."
+            }
         }
         .confirmationDialog("Delete Credential?", isPresented: $showDeleteConfirmation, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -239,11 +245,25 @@ struct CredentialDetailView: View {
 
     private func saveChanges() {
         let cleaned = editPasswords.filter { !$0.isEmpty }
+        guard !cleaned.isEmpty else {
+            operationErrorMessage = "Keep at least one password. To remove this login, delete it instead."
+            return
+        }
+        let keychain = KeychainService.shared
+        let id = credential.id
+        // Back up the stored secret from the keychain itself (not from what
+        // the screen showed) so a failed save can put it back exactly.
+        var backup: [String]? = nil
         if cleaned != passwords {
-            guard KeychainService.shared.savePasswords(cleaned, for: credential.id) else {
+            guard let stored = keychain.readPasswords(for: id).conclusivePasswords else {
+                operationErrorMessage = "The stored password couldn't be read, so nothing was changed. Please try again."
+                return
+            }
+            guard keychain.savePasswords(cleaned, for: id) else {
                 operationErrorMessage = "The password could not be stored securely. Your previous password remains unchanged."
                 return
             }
+            backup = stored
         }
 
         credential.username = editUsername
@@ -256,7 +276,12 @@ struct CredentialDetailView: View {
             isEditing = false
         } catch {
             modelContext.rollback()
-            operationErrorMessage = "The credential details could not be saved. Please try again."
+            if let backup, !keychain.restore(backup, for: id) {
+                operationErrorMessage = "The details could not be saved, and the previous password could not be restored. The new password is the one stored."
+                passwords = cleaned
+                return
+            }
+            operationErrorMessage = "The credential details could not be saved. Nothing was changed — please try again."
         }
     }
 
@@ -272,8 +297,12 @@ struct CredentialDetailView: View {
     private func moveToExcludeList() {
         let vaultViewModel = VaultViewModel()
         let result = vaultViewModel.bulkMoveToExcludeList([credential], context: modelContext)
+        guard result.exclusionSaved else {
+            operationErrorMessage = "The exclude list could not be saved. Nothing was changed."
+            return
+        }
         guard result.failedCredentialIDs.isEmpty else {
-            operationErrorMessage = "The credential could not be removed. Its saved data was left in place."
+            operationErrorMessage = "The site was excluded, but this login could not be removed. Its saved data was left in place."
             return
         }
         dismiss()

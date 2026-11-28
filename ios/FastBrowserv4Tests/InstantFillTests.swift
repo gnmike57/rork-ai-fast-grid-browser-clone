@@ -70,7 +70,7 @@ struct InstantFillTests {
 
     @Test
     func snapshotRoundTripsThroughItsJavaScriptArguments() throws {
-        let field = InstantFillField(name: "cardnumber", value: "4111111111111111", index: 2)
+        let field = InstantFillField(index: 2, name: "cardnumber", value: "4111111111111111")
         let snapshot = InstantFillSnapshot(fields: [field])
         let rows = try #require(snapshot.jsArguments["fields"] as? [[String: Any]])
         let rebuilt = try #require(InstantFillField(rows[0]))

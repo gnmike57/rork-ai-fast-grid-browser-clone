@@ -23,9 +23,17 @@ nonisolated enum CardFieldKind: String, Equatable, Sendable {
     /// Returns nil for anything that isn't clearly a card field — guessing
     /// wrong here would put a card number into a search box.
     static func classify(hint: FollowLeaderHint) -> CardFieldKind? {
+        // Vetoes run before anything else, including exact autocomplete
+        // tokens: a password box or a one-time-code box is never a card
+        // field, whatever else it claims. Conflicting metadata must fail
+        // safe rather than put a CVV into an OTP prompt.
+        let type = hint.type.lowercased()
+        if ["password", "hidden", "search", "checkbox", "radio", "file"].contains(type) { return nil }
+        if isOneTimeCode(autocomplete: hint.autocomplete) { return nil }
         if let byToken = fromAutocomplete(hint.autocomplete) { return byToken }
-        // A password box is never a card field, whatever it is called.
-        if hint.type == "password" { return nil }
+        if mentionsOneTimeCode(
+            [hint.name, hint.id, hint.placeholder, hint.aria, hint.label].joined(separator: " ")
+        ) { return nil }
         if hint.tag == "select" {
             // Selects only ever stand in for the two expiry halves.
             return fromText(
@@ -58,20 +66,48 @@ nonisolated enum CardFieldKind: String, Equatable, Sendable {
         return nil
     }
 
+    /// True when the autocomplete attribute declares a one-time code.
+    static func isOneTimeCode(autocomplete raw: String) -> Bool {
+        raw.lowercased().split(whereSeparator: \.isWhitespace).contains("one-time-code")
+    }
+
+    /// Words that mark a login/verification code prompt rather than a card.
+    /// Checked before any card heuristic so "verification code" or "SMS code"
+    /// can never be read as a security code.
+    static func mentionsOneTimeCode(_ raw: String) -> Bool {
+        let text = normalize(raw)
+        guard !text.isEmpty else { return false }
+        if contains(text, ["cvc", "cvv", "csc", "securitycode", "cardcode", "cardverification"]) {
+            // Explicit card security wording wins over a generic "code".
+            return false
+        }
+        return contains(text, [
+            "onetime", "otp", "smscode", "textcode", "authcode", "authenticationcode",
+            "2fa", "twofactor", "mfa", "totp", "passcode", "logincode", "signincode",
+            "emailcode", "confirmationcode", "verificationcode", "verifycode"
+        ])
+    }
+
     private static func fromText(_ raw: String, allowNumber: Bool) -> CardFieldKind? {
         let text = normalize(raw)
         guard !text.isEmpty else { return nil }
 
+        let cardContext = contains(text, ["card", "credit", "payment"])
+
         // Security code first: "cvc" and "cvv" are unmistakable, and the
         // phrase often also contains "card", which would otherwise pull it
         // toward the number branch. Note the absence of a bare "cid": it
-        // hides inside "accident", "decide" and "incident".
-        if contains(text, ["cvc", "cvv", "csc", "securitycode", "cardcode", "cardverification", "verificationcode"]) {
+        // hides inside "accident", "decide" and "incident". A generic
+        // "verification code" only counts with explicit card context — on
+        // its own it is far more often an emailed or texted login code.
+        if contains(text, ["cvc", "cvv", "csc", "securitycode", "cardcode", "cardverification"]) {
+            return .securityCode
+        }
+        if cardContext && contains(text, ["verificationcode", "verificationnumber"]) {
             return .securityCode
         }
 
         let mentionsExpiry = contains(text, ["exp", "validthru", "validuntil", "goodthru"])
-        let cardContext = contains(text, ["card", "credit", "payment"])
         let mentionsMonth = contains(text, ["month", "mm", "mon"])
         let mentionsYear = contains(text, ["year", "yy", "yr"])
 
@@ -190,7 +226,7 @@ nonisolated enum CardSubstitution {
         var out = ""
         var seenDigitAfterSeparator = false
         for character in leaderValue {
-            if character.isNumber {
+            if CardNumber.isASCIIDigit(character) {
                 if !out.isEmpty { seenDigitAfterSeparator = true }
                 continue
             }

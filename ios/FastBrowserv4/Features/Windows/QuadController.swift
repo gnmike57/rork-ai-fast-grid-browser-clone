@@ -94,7 +94,7 @@ final class QuadController {
     private var dualSiteURLA: URL?
     private var dualSiteURLB: URL?
     private(set) var dualSiteSplitPattern: DualSiteSplitPattern = .checkerboard
-    private(set) var isDualTargetMode: Bool = false
+    var isDualTargetMode: Bool = false
 
     // MARK: - Follow the Leader
     /// When on, actions in the first window (the Leader) are mirrored onto
@@ -352,23 +352,8 @@ final class QuadController {
 
         Task { @MainActor [weak self] in
             guard let self else { return }
-            // Brief settle so SPA login forms finish mounting.
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !self.anyRCRRunning, !session.rcrRunning else { return }
-
-            let detectRaw = try? await webView.evaluateJavaScript(
-                JavaScriptInjectionService.detectLoginFormScript()
-            )
-            let hasLoginForm: Bool = {
-                if let json = detectRaw as? String,
-                   let data = json.data(using: .utf8),
-                   let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let flag = dict["hasLoginForm"] as? Bool {
-                    return flag
-                }
-                return false
-            }()
-            guard hasLoginForm else { return }
+            let hasLoginForm = await PageSettleService.waitForLoginForm(in: webView)
+            guard !self.anyRCRRunning, !session.rcrRunning, hasLoginForm else { return }
 
             guard let context = self.modelContext else { return }
             let domainLower = domain.lowercased()
@@ -459,6 +444,7 @@ final class QuadController {
     }
 
     private func navigate(_ session: QuadSession, to url: URL) {
+        SessionTransferService.shared.clearPendingIfNavigatingAway(storeID: session.storeID, to: url)
         session.url = url
         // Holding for a cloned session: record where this window is going
         // but don't load yet — the clone issues the load once the donated
@@ -509,6 +495,7 @@ final class QuadController {
         guard !anyRCRRunning, !isStartingRCR else { return }
         guard let context = modelContext else { return }
         autoDisableFollowLeader(reason: "Follow the Leader off — run started")
+        SessionCloneService.shared.releaseAllHolds(activeSessions, reason: "RCR started")
         dualQuadActive = false
         FillHealerEngine.shared.resetRunBudget()
         ParkedSessionStore.shared.markRunStarted()
@@ -618,6 +605,8 @@ final class QuadController {
         s.rcrCurrentDomain = targetDomain
         s.rcrAwaitingNavigation = false
         s.needsPostBurnSettle = false
+        s.isCaptchaFrozen = false
+        s.rcrCooldownRemaining = 0
 
         while s.rcrIndex < s.rcrTotal {
             let id = s.rcrQueueIDs[s.rcrIndex]
@@ -658,13 +647,20 @@ final class QuadController {
         isQuadRCRPaused = false
         for continuation in quadPauseContinuations { continuation.resume() }
         quadPauseContinuations = []
-        for (index, continuation) in freezeContinuations {
-            continuation.resume()
-            sessions[index].isRCRFrozen = false
-        }
+        let suspended = freezeContinuations
         freezeContinuations = [:]
+        for continuation in suspended.values { continuation.resume() }
+        // Unfreeze every window, not only those with a suspended runner: a
+        // window frozen while idle has no continuation but is still frozen.
+        for s in sessions {
+            if s.isRCRFrozen { s.isRCRFrozen = false }
+            if s.isCaptchaFrozen { s.isCaptchaFrozen = false }
+            if s.rcrCooldownRemaining != 0 { s.rcrCooldownRemaining = 0 }
+        }
         for s in enabledSessions where s.rcrRunning {
             s.rcrRunning = false
+            // Invalidates any attempt still awaiting a fill, repair or submit.
+            s.rcrAttemptGeneration &+= 1
             s.rcrStatus = .idle
             s.rcrAwaitingNavigation = false
             s.rcrExtraSubmitsInFlight = false
@@ -710,6 +706,26 @@ final class QuadController {
         browserViewModel?.runSpeedProfile ?? SpeedProfile.saved
     }
 
+    /// The live 1–10s post-response rotation delay shared with single-window
+    /// mode and Settings.
+    var activePostResponseDelay: Double {
+        SettingsKey.clampedPostResponseDelay(
+            browserViewModel?.rcrPostResponseDelay ?? SettingsKey.currentPostResponseDelay
+        )
+    }
+
+    /// Auto-freezes one window when a Captcha or security challenge wall is
+    /// detected, highlighting the tile so the user can solve it without
+    /// burning through the rest of that window's login queue.
+    func setSessionCaptchaFrozen(_ s: QuadSession, reason: String) {
+        s.isCaptchaFrozen = true
+        if !s.isRCRFrozen {
+            s.isRCRFrozen = true
+            cancelRCRWatchdog(for: s)
+        }
+        browserViewModel?.showToast("\(s.id) frozen — \(reason)", force: true)
+    }
+
     /// Pauses or resumes every running window between attempts. The
     /// in-flight attempt always completes.
     func setQuadRCRPaused(_ paused: Bool) {
@@ -742,6 +758,7 @@ final class QuadController {
             cancelRCRWatchdog(for: s)
             browserViewModel?.showToast("\(s.id) frozen — rests between attempts")
         } else {
+            s.isCaptchaFrozen = false
             freezeContinuations[s.index]?.resume()
             freezeContinuations[s.index] = nil
             if s.rcrRunning, s.rcrStatus == .waiting || s.rcrStatus == .navigating {
@@ -779,6 +796,8 @@ final class QuadController {
         cancelRCRWatchdog(for: s)
         s.rcrJudging = false
         s.rcrExtraSubmitsInFlight = false
+        s.rcrCooldownRemaining = 0
+        s.isCaptchaFrozen = false
         s.rcrAttemptGeneration &+= 1
         if dualQuadActive {
             let lane = laneIndex(for: s)
@@ -845,13 +864,15 @@ final class QuadController {
             browserViewModel?.showToast("Judging the current attempt — retry in a moment", force: true)
             return
         }
-        guard s.rcrStatus == .waiting || s.rcrStatus == .submitting else {
+        guard s.rcrStatus == .waiting || s.rcrStatus == .submitting || s.rcrStatus == .coolingDown || s.rcrStatus == .pairWait else {
             browserViewModel?.showToast("Retry is available while watching a submit", force: true)
             return
         }
         cancelRCRWatchdog(for: s)
         s.rcrJudging = false
         s.rcrExtraSubmitsInFlight = false
+        s.rcrCooldownRemaining = 0
+        s.isCaptchaFrozen = false
         s.rcrAttemptGeneration &+= 1
         browserViewModel?.showToast("Retrying \(s.rcrCurrentUsername) (\(s.id))")
         if dualQuadActive {
@@ -1745,6 +1766,7 @@ final class QuadController {
         clearFollowLeaderBacklog(reason: "navigated to a new page")
         navigate(leader, to: url)
         staggerToFollowers { follower in
+            SessionTransferService.shared.clearPendingIfNavigatingAway(storeID: follower.storeID, to: url)
             follower.url = url
             follower.webView?.load(URLRequest(url: url))
         }
@@ -1887,12 +1909,26 @@ final class QuadController {
             s.rcrCurrentDomain = target.host(percentEncoded: false) ?? credential.domain
         }
 
-        let liveURL = s.webView?.url ?? s.url
-        if !BrowserViewModel.sameTarget(liveURL, s.rcrTargetURL), let target = s.rcrTargetURL {
+        // Wait briefly if this cell's WKWebView is still mounting in a newly
+        // switched 4–12 window grid.
+        if s.webView == nil {
+            for _ in 0..<25 {
+                guard s.rcrRunning, s.webView == nil else { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        guard s.rcrRunning else { return }
+
+        let liveWebViewURL = s.webView?.url
+        let isStillLoading = s.isLoading || s.isRestoringSession
+        if s.webView == nil || !BrowserViewModel.sameTarget(liveWebViewURL, s.rcrTargetURL) || isStillLoading,
+           let target = s.rcrTargetURL {
             s.rcrStatus = .navigating
             s.rcrAwaitingNavigation = true
             s.url = target
-            s.webView?.load(URLRequest(url: target))
+            if !BrowserViewModel.sameTarget(liveWebViewURL, target) || !s.isLoading {
+                s.webView?.load(URLRequest(url: target))
+            }
             // If this load never finishes (dead page, wedged process), the
             // watchdog advances the run instead of stalling forever.
             armRCRWatchdog(for: s)
@@ -1991,8 +2027,13 @@ final class QuadController {
         let password = s.rcrPasswords[s.rcrPasswordIndex]
         let targetDomain = s.rcrTargetURL?.host(percentEncoded: false)?.lowercased() ?? credential.domain
         let siteSetting = browserViewModel?.fetchSiteSetting(for: targetDomain)
+        let generation = s.rcrAttemptGeneration
 
         s.rcrStatus = .filling
+        if let webView = s.webView {
+            _ = await PageSettleService.waitForLoginForm(in: webView)
+            guard s.rcrRunning, s.rcrAttemptGeneration == generation else { return }
+        }
         let fillScript = JavaScriptInjectionService.fillCredentialScript(
             username: credential.username,
             password: password,
@@ -2000,7 +2041,12 @@ final class QuadController {
             passwordSelector: siteSetting?.passwordSelector,
             suppressKeyboard: true
         )
-        let fillResult = try? await s.webView?.evaluateJavaScript(fillScript)
+        var fillResult = try? await s.webView?.evaluateJavaScript(fillScript)
+        if FillHealerEngine.fillMissed(fillResult), let webView = s.webView {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard s.rcrRunning, s.rcrAttemptGeneration == generation else { return }
+            fillResult = try? await webView.evaluateJavaScript(fillScript)
+        }
 
         var healedSubmitSelector: String? = nil
         if FillHealerEngine.fillMissed(fillResult),
@@ -2012,12 +2058,28 @@ final class QuadController {
                 sessionTag: s.sessionTag,
                 username: credential.username,
                 password: password,
-                modelContext: context
+                modelContext: context,
+                isCurrent: { [weak s, weak webView] in
+                    guard let s, let webView else { return false }
+                    return s.rcrRunning && s.rcrAttemptGeneration == generation && s.webView === webView
+                }
             )
             healedSubmitSelector = outcome?.submitSelector
         }
+        // Stop, skip or retry may have landed while the fill or repair was
+        // in flight; a superseded attempt must not go on to submit.
+        guard s.rcrRunning, s.rcrAttemptGeneration == generation else { return }
 
         s.rcrStatus = .submitting
+        let staggerSeconds = Self.submitStaggerDelaySeconds(
+            windowIndex: s.index,
+            activeWindowCount: enabledSessions.count,
+            speedProfile: activeSpeedProfile
+        )
+        if staggerSeconds > 0 {
+            try? await Task.sleep(for: .seconds(staggerSeconds))
+            guard s.rcrRunning, s.rcrAttemptGeneration == generation else { return }
+        }
         let submitScript = JavaScriptInjectionService.submitFormScript(
             submitSelector: healedSubmitSelector ?? siteSetting?.submitButtonSelector
         )
@@ -2117,25 +2179,147 @@ final class QuadController {
         }
 
         let password = s.rcrPasswords[safe: s.rcrPasswordIndex] ?? ""
-        let signal = SuccessJudgeEngine.classifyLocal(payload)
+        let credID = credential.id
+        s.rcrJudging = true
+        cancelRCRWatchdog(for: s)
+        Task {
+            await self.resolveAndAdvanceSingleGridAttempt(
+                session: s,
+                payload: payload,
+                credentialID: credID,
+                password: password
+            )
+            s.rcrJudging = false
+        }
+    }
 
+    /// Computes a smart per-window submit stagger with slight random jitter
+    /// across 4–12+ windows so target servers do not receive simultaneous
+    /// login hits from the same IP in the same millisecond.
+    nonisolated static func submitStaggerDelaySeconds(
+        windowIndex: Int,
+        activeWindowCount: Int,
+        speedProfile: SpeedProfile
+    ) -> Double {
+        guard activeWindowCount >= 2, windowIndex > 0 else { return 0 }
+        let slot = min(windowIndex, max(1, activeWindowCount - 1))
+        let stepBase: Double
+        switch speedProfile {
+        case .slow:
+            stepBase = 0.22
+        case .normal:
+            stepBase = 0.14
+        case .fast:
+            stepBase = 0.09
+        case .turbo:
+            stepBase = 0.05
+        }
+        let cappedBase = min(Double(slot) * stepBase, 1.45)
+        let jitter = Double.random(in: 0.02...0.14)
+        return cappedBase + jitter
+    }
+
+    /// Waits out the configured 1–10s post-response rotation delay for one
+    /// window in single-site multi-window mode, updating `s.rcrCooldownRemaining`
+    /// every 250ms so the cell badge shows `"Rotating in Xs"`.
+    func waitPostResponseCooldown(for s: QuadSession, generation: Int) async {
+        let configured = activePostResponseDelay
+        guard configured > 0 else { return }
+        s.rcrStatus = .coolingDown
+        var remainingMs = Int((configured * 1000.0).rounded())
+        while remainingMs > 0 {
+            guard s.rcrRunning, s.rcrAttemptGeneration == generation else {
+                s.rcrCooldownRemaining = 0
+                return
+            }
+            s.rcrCooldownRemaining = max(1, Int(ceil(Double(remainingMs) / 1000.0)))
+            let stepMs = min(250, remainingMs)
+            try? await Task.sleep(for: .milliseconds(stepMs))
+            remainingMs -= stepMs
+        }
+        s.rcrCooldownRemaining = 0
+        await waitIfPausedOrFrozen(s)
+    }
+
+    private func resolveAndAdvanceSingleGridAttempt(
+        session s: QuadSession,
+        payload: [String: Any],
+        credentialID: String,
+        password: String
+    ) async {
+        guard s.rcrRunning else { return }
+        guard let credential = currentCredential(s), credential.id == credentialID else { return }
+        let generation = s.rcrAttemptGeneration
+
+        if let webView = s.webView {
+            _ = try? await webView.evaluateJavaScript(
+                JavaScriptInjectionService.waitForResponseSettleScript(maxWaitMs: 1800, quietMs: 320)
+            )
+        }
+        guard s.rcrRunning, s.rcrAttemptGeneration == generation else { return }
+
+        let signal = SuccessJudgeEngine.classifyLocal(payload)
         switch signal {
         case .disabled:
-            applyLocalDisabled(session: s, credential: credential, password: password)
-        case .tempDisabled:
-            applyLocalTempDisabled(session: s, credential: credential, password: password)
-        case .stillOnLogin:
+            _ = await captureAndRecordAwaitable(
+                session: s,
+                credential: credential,
+                password: password,
+                status: .disabled,
+                payload: payload
+            )
+            guard s.rcrRunning, s.rcrAttemptGeneration == generation else { return }
             ParkedSessionStore.shared.recordFailure()
-            captureAndRecord(session: s, credential: credential, password: password, status: .failed)
-            advanceAfterFailure(session: s, credential: credential)
-        case .apparentSuccess, .unclear:
-            s.rcrJudging = true
-            cancelRCRWatchdog(for: s)
-            let credID = credential.id
-            Task {
-                await self.judgeAndAdvance(session: s, payload: payload, credentialID: credID, password: password)
-                s.rcrJudging = false
+            PermaDisabledStore.shared.markDisabled(credentialID: credential.id)
+            NeedsReviewStore.shared.flag(
+                credentialID: credential.id,
+                username: credential.username,
+                domain: credential.domain,
+                reason: "Showed as disabled during a run"
+            )
+            await waitPostResponseCooldown(for: s, generation: generation)
+            guard s.rcrRunning, s.rcrAttemptGeneration == generation else { return }
+            await burnAndAdvance(session: s, completedID: credential.id)
+
+        case .tempDisabled:
+            _ = await captureAndRecordAwaitable(
+                session: s,
+                credential: credential,
+                password: password,
+                status: .tempDisabled,
+                payload: payload
+            )
+            guard s.rcrRunning, s.rcrAttemptGeneration == generation else { return }
+            if s.rcrPasswords.count > 1 {
+                TempDisabledStore.shared.markDisabled(credentialID: credential.id)
+                browserViewModel?.showToast("Temp-disabled — \(credential.username)")
             }
+            await waitPostResponseCooldown(for: s, generation: generation)
+            guard s.rcrRunning, s.rcrAttemptGeneration == generation else { return }
+            s.rcrCompletedIDs.insert(credential.id)
+            s.rcrIndex += 1
+            s.rcrPasswordIndex = 0
+            await runCurrent(session: s)
+
+        case .stillOnLogin:
+            let hasCaptcha = await captureAndRecordAwaitable(
+                session: s,
+                credential: credential,
+                password: password,
+                status: .failed,
+                payload: payload
+            )
+            guard s.rcrRunning, s.rcrAttemptGeneration == generation else { return }
+            ParkedSessionStore.shared.recordFailure()
+            if hasCaptcha {
+                setSessionCaptchaFrozen(s, reason: "Captcha / security check")
+            }
+            await waitPostResponseCooldown(for: s, generation: generation)
+            guard s.rcrRunning, s.rcrAttemptGeneration == generation else { return }
+            advanceAfterFailure(session: s, credential: credential)
+
+        case .apparentSuccess, .unclear:
+            await judgeAndAdvance(session: s, payload: payload, credentialID: credentialID, password: password)
         }
     }
 
@@ -2185,10 +2369,11 @@ final class QuadController {
     ) async {
         guard s.rcrRunning else { return }
         guard let credential = currentCredential(s), credential.id == credentialID else { return }
+        let generation = s.rcrAttemptGeneration
         // Speed-scaled grace before judging so the page settles into its
         // final state — slower profiles judge later, never sooner.
         try? await Task.sleep(for: activeSpeedProfile.judgeGrace)
-        guard s.rcrRunning else { return }
+        guard s.rcrRunning, s.rcrAttemptGeneration == generation else { return }
         let image = await WebViewSnapshotter.capture(s.webView)
         let filename: String?
         if let image {
@@ -2212,11 +2397,33 @@ final class QuadController {
             judge: decision
         )
 
+        if SuccessJudgeEngine.isCaptchaOrSecurityChallenge(payload: payload, decision: decision) {
+            setSessionCaptchaFrozen(s, reason: "Captcha / security check")
+        }
+
+        await waitPostResponseCooldown(for: s, generation: generation)
+        guard s.rcrRunning, s.rcrAttemptGeneration == generation else { return }
+
         switch decision.status {
         case .disabled:
-            applyLocalDisabled(session: s, credential: credential, password: password)
+            ParkedSessionStore.shared.recordFailure()
+            PermaDisabledStore.shared.markDisabled(credentialID: credential.id)
+            NeedsReviewStore.shared.flag(
+                credentialID: credential.id,
+                username: credential.username,
+                domain: credential.domain,
+                reason: "Showed as disabled during a run"
+            )
+            await burnAndAdvance(session: s, completedID: credential.id)
         case .tempDisabled:
-            applyLocalTempDisabled(session: s, credential: credential, password: password)
+            if s.rcrPasswords.count > 1 {
+                TempDisabledStore.shared.markDisabled(credentialID: credential.id)
+                browserViewModel?.showToast("Temp-disabled — \(credential.username)")
+            }
+            s.rcrCompletedIDs.insert(credential.id)
+            s.rcrIndex += 1
+            s.rcrPasswordIndex = 0
+            await runCurrent(session: s)
         case .failed, .pending, .skipped:
             ParkedSessionStore.shared.recordFailure()
             advanceAfterFailure(session: s, credential: credential)
@@ -2224,7 +2431,7 @@ final class QuadController {
             s.rcrCompletedIDs.insert(credential.id)
             s.rcrIndex += 1
             s.rcrPasswordIndex = 0
-            Task { await self.runCurrent(session: s) }
+            await runCurrent(session: s)
         case .success:
             s.rcrSuccessCount += 1
             s.rcrStatus = .success
@@ -2243,7 +2450,7 @@ final class QuadController {
                 s.rcrStatus = .navigating
                 armRCRWatchdog(for: s)
             } else {
-                Task { await self.runCurrent(session: s) }
+                await runCurrent(session: s)
             }
         }
     }
@@ -2352,8 +2559,8 @@ final class QuadController {
         let settleStart = Date()
         await waitForCookieNoticeIfNeeded(session: s, extraBoot: extra)
         guard s.rcrRunning else { return }
-        if extra, let webView = s.webView {
-            await PageSettleService.waitForLoginForm(in: webView)
+        if let webView = s.webView {
+            _ = await PageSettleService.waitForLoginForm(in: webView)
             guard s.rcrRunning else { return }
         }
         // Learn how long this site really took to settle (bounded EMA),
@@ -2401,6 +2608,71 @@ final class QuadController {
         ParkedSessionStore.shared.markRunFinished()
         browserViewModel?.showToast("Quad RCR complete — \(totalSuccess) hits / \(totalTried) tried")
         browserViewModel?.offerNeedsReviewSummaryIfNeeded()
+    }
+
+    /// Captures the settled response screenshot and saves it to disk BEFORE
+    /// returning so the caller can safely hold the window during capture and
+    /// then run the post-response rotation delay. Returns `true` if a Captcha
+    /// or security challenge was detected in the DOM payload or page title,
+    /// and queues background OCR classification via `ScreenshotOCRService`.
+    func captureAndRecordAwaitable(
+        session s: QuadSession,
+        credential: Credential,
+        password: String,
+        status: AttemptRecord.Status,
+        payload: [String: Any]? = nil
+    ) async -> Bool {
+        guard let context = modelContext else { return false }
+        let webView = s.webView
+        let pageURL = webView?.url?.absoluteString
+        let pageTitle = webView?.title
+        let targetDomain = s.rcrTargetURL?.host(percentEncoded: false)?.lowercased() ?? credential.domain
+        let pwIndex = s.rcrPasswordIndex + 1
+        let pwTotal = s.rcrPasswords.count
+        let credID = credential.id
+        let username = credential.username
+        let tag = s.sessionTag
+
+        let image = await WebViewSnapshotter.capture(webView)
+        let filename: String?
+        if let image {
+            filename = await ScreenshotStorage.save(image)
+        } else {
+            filename = nil
+        }
+
+        let record = AttemptTrackingService.shared.recordAttempt(
+            context: context,
+            credentialID: credID,
+            username: username,
+            password: password,
+            passwordIndex: pwIndex,
+            passwordTotal: pwTotal,
+            targetDomain: targetDomain,
+            sessionTag: tag,
+            status: status,
+            resultURL: pageURL,
+            resultPageTitle: pageTitle,
+            screenshotFilename: filename
+        )
+
+        var domCaptcha = SuccessJudgeEngine.isCaptchaOrSecurityChallenge(payload: payload)
+        if let image {
+            Task { @MainActor [weak self, weak s] in
+                let result = await ScreenshotOCRService.classify(image)
+                record.ocrCategory = result.category.rawValue
+                try? context.save()
+                if result.category == .captcha, let self, let s, s.rcrRunning, !s.isRCRFrozen {
+                    self.setSessionCaptchaFrozen(s, reason: "Captcha / security check")
+                }
+            }
+        }
+        if !domCaptcha, let title = pageTitle?.lowercased() {
+            if title.contains("just a moment") || title.contains("attention required") || title.contains("security check") {
+                domCaptcha = true
+            }
+        }
+        return domCaptcha
     }
 
     func captureAndRecord(

@@ -1,0 +1,802 @@
+{
+  "group": "sitch",
+  "canonical": "rork-ai-fast-grid-browser-clone",
+  "generatedAt": "2026-11-28T09:57:31.812Z",
+  "sources": [
+    {
+      "label": "backup:v46f3c648p1e7o55vxk5w",
+      "kind": "backup",
+      "files": 155,
+      "todo": 0
+    },
+    {
+      "label": "backup:t8ips60emfbc0xbxvauua",
+      "kind": "backup",
+      "files": 155,
+      "todo": 0
+    }
+  ],
+  "totalFiles": 155,
+  "linesChosen": 39853,
+  "sourceFileCounts": {
+    "backup:v46f3c648p1e7o55vxk5w": 155,
+    "backup:t8ips60emfbc0xbxvauua": 0
+  },
+  "decisions": [
+    {
+      "path": "PLAN.md",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "audits/2026-10-26/assessments-continuation.json",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "audits/2026-10-26/assessments-finalization.json",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "audits/2026-10-26/assessments.json",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": ".gitignore",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "audits/2026-10-26/coverage-notes.json",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "audits/2026-10-26/inventory.json",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "audits/2026-10-26/read-confirmations.json",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "audits/2026-10-26/reconcile.py",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "audits/2026-10-26/findings.md",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "audits/2026-10-26/report.md",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/.gitignore",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4.xcodeproj/project.xcworkspace/contents.xcworkspacedata",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4.xcodeproj/xcshareddata/xcschemes/FastBrowserv4.xcscheme",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Assets.xcassets/AccentColor.colorset/Contents.json",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Assets.xcassets/AppIcon.appiconset/Contents.json",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4.xcodeproj/project.pbxproj",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Assets.xcassets/AppIcon.appiconset/icon.png",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Core/JavaScriptInjectionService+FollowLeader.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Core/JavaScriptInjectionService+InstantFill.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Core/JavaScriptInjectionService.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4/DesignSystem/ActionDock.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/ContentView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Assets.xcassets/Contents.json",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/DesignSystem/CockpitTabBar.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/DesignSystem/CockpitTheme.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/DesignSystem/LockScreenView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/DesignSystem/SwipeToHide.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/DesignSystem/AppLockPresentation.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/DesignSystem/ToastView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Automation/AIProviderConfig.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Automation/AIRepairEvent.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Automation/AddAIProviderView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Automation/AutomationView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/FastBrowserv4App.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Automation/EditAIProviderView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Automation/IntelligenceCenter.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Automation/IntelligenceSettingsView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Automation/LLMKeyVault.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Automation/OpenAIChatClient.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Automation/FillHealerEngine.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Automation/PageRoutine.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Automation/SuccessJudgeEngine.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "line-superset"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/Bookmark.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/BookmarksView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/BrowserTab.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/BrowserView+Page.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/BrowserView+RunOverlays.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/BrowserViewModel.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/BrowsingHistoryEntry.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/DNSPrewarmService.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/HistoryView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/BrowserView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/LoadFailedOverlay.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/SpeedDialEditView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/SpeedDialEntry.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/SpeedDialHomeView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/SpeedDialStore.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/SitePacingStore.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/PageSettleService.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/WebViewConfigurationFactory.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/WebViewWrapper.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Cards/BrowserViewModel+Cards.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Cards/CardAssignment.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Cards/CardFieldKind.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Browsing/TabManagerView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Cards/CardFillTasks.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Cards/CardFormView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Cards/CardKeychainService.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Cards/CardVault.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Cards/CardFillService.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Cards/CardsView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Cards/QuadController+Cards.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Cards/SavedCard.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Runs/AttemptRecord.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Runs/AttemptTrackingService.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Runs/NeedsReviewStore.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Cards/JavaScriptInjectionService+CardFill.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Runs/PermaDisabledStore.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Runs/QueuePillView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Runs/ResultDetailView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Runs/ResultsExportDocument.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Runs/NeedsReviewView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Runs/ResultsView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Runs/RunStatusStyle.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Runs/ScreenshotOCRService.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Runs/ScreenshotStorage.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Runs/SpeedProfile.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Runs/TempDisabledStore.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Settings/AppSettingsView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Settings/SiteSetting.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Settings/SiteSettingsView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Vault/BiometricService.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Vault/Credential.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Settings/SettingsKey.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "line-superset"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Vault/CredentialDetailView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Vault/ExcludedDomain.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Vault/ExcludedDomainsView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Vault/ImportCredentialsView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Vault/KeychainService.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Vault/CredentialImportService.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Vault/CredentialFormView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Vault/PasswordGeneratorView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Vault/VaultView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Vault/VaultViewModel.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/DualSiteSplitPattern.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Vault/PasswordGeneratorService.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/FollowLeaderAction.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/FollowLeaderLedger.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/FollowLeaderLedgerView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/FollowLeaderMode.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/InstantFillSnapshot.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/FollowLeaderLayout.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/LastSessionStore.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/ParkedSessionStore.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/QuadBrowserView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/QuadController+DualSite.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/QuadController+InstantFill.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/ParkedSession.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/QuadController.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/QuadSession.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/QuadSummaryBarView.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/ReplayDeckRail.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/ReplaySite.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/QuadDataStore.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/RestoreSessionCard.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/SessionCarry.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/SessionCloneLoadTiming.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/SessionCloneService.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/SessionFileDocument.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/RestoringSessionOverlay.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/SessionTransferService.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/WindowDiagnosticsOverlay.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/WindowDiagnosticsService.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/WindowGridSize.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/WindowLeakCheckEvaluator.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4Tests/AIFeaturesTests.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4/Features/Windows/WindowDiagnostics.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4Tests/CardAutofillTests.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "line-superset"
+    },
+    {
+      "path": "ios/FastBrowserv4Tests/CockpitRegressionTests.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "line-superset"
+    },
+    {
+      "path": "ios/FastBrowserv4Tests/FollowLeaderLayoutTests.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4Tests/FollowLeaderMirrorTests.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4Tests/AuditFixTests2.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "line-superset"
+    },
+    {
+      "path": "ios/FastBrowserv4Tests/AuditFixTests.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4Tests/InstantFillTests.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "rank(recency>comprehensiveness>refinement)"
+    },
+    {
+      "path": "ios/FastBrowserv4Tests/LayoutFollowFixTests.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "line-superset"
+    },
+    {
+      "path": "ios/FastBrowserv4Tests/RunSafetyTests.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4Tests/SessionCloneTests.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4Tests/VaultSortTests.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4Tests/FollowLeaderUnbreakableTests.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4Tests/WindowLayoutTests.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4UITests/FastBrowserv4UITests.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4UITests/FastBrowserv4UITestsLaunchTests.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "ios/FastBrowserv4Tests/WindowDiagnosticsTests.swift",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    },
+    {
+      "path": "rork.json",
+      "source": "backup:v46f3c648p1e7o55vxk5w",
+      "reason": "identical-after-normalization"
+    }
+  ]
+}

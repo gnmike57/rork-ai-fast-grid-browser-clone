@@ -38,14 +38,16 @@ enum PageSettleService {
 
     /// Polls until a visible login form exists or the timeout elapses.
     @MainActor
-    static func waitForLoginForm(in webView: WKWebView, timeout: Duration = postBurnLoginFormTimeout) async {
+    @discardableResult
+    static func waitForLoginForm(in webView: WKWebView, timeout: Duration = postBurnLoginFormTimeout) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout.seconds)
         while Date() < deadline {
             let raw = try? await webView.evaluateJavaScript(
                 JavaScriptInjectionService.detectLoginFormScript()
             )
-            if parseHasLoginForm(raw) { return }
+            if parseHasLoginForm(raw) { return true }
             try? await Task.sleep(for: loginFormPollInterval)
         }
+        return false
     }
 }

@@ -110,8 +110,9 @@ nonisolated struct OpenAIChatClient: Sendable {
     }
 
     /// Same as `chat`, optionally attaching a JPEG as a multimodal part.
-    /// The image is expected to be a page screenshot — never a password.
+    /// The caller owns image consent and redaction; transport does not scrub content.
     func chat(system: String, user: String, imageJPEG: Data?, endpoint: Endpoint) async throws -> String {
+        try Task.checkCancellation()
         let url = try chatCompletionsURL(for: endpoint.baseURL)
         var request = URLRequest(url: url, timeoutInterval: ClientConfig.requestTimeout)
         request.httpMethod = "POST"
@@ -145,8 +146,14 @@ nonisolated struct OpenAIChatClient: Sendable {
         do {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
+            // Cancellation is not a connectivity failure and must not rotate
+            // a key or escalate a cancelled local request to another brain.
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled {
+                throw CancellationError()
+            }
             throw LLMClientError.unreachable
         }
+        try Task.checkCancellation()
         guard let http = response as? HTTPURLResponse else { throw LLMClientError.badResponse }
         guard (200..<300).contains(http.statusCode) else {
             throw LLMClientError(statusCode: http.statusCode)

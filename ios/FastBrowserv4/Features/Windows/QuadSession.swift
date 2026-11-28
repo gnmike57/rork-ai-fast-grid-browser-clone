@@ -10,7 +10,7 @@ import WebKit
 @MainActor
 final class QuadSession: Identifiable {
     enum Status: String {
-        case idle, navigating, filling, submitting, waiting, burning, success, finished
+        case idle, navigating, filling, submitting, waiting, coolingDown, burning, success, finished
         /// Dual-quad only: this side finished its result for the current
         /// credential and is waiting on its lane partner (the other URL)
         /// before the pair advances to the next vault entry.
@@ -81,6 +81,13 @@ final class QuadSession: Identifiable {
     /// True while this window rests between attempts (freeze control).
     /// Pause-all is separate and lives on the controller.
     var isRCRFrozen: Bool = false
+    /// True when this window was automatically frozen because the page hit a
+    /// Captcha or security challenge wall. Cleared when the user unfreezes,
+    /// skips, retries, or stops the run.
+    var isCaptchaFrozen: Bool = false
+    /// Seconds remaining in the 1–10s post-response delay before rotating to
+    /// the next password or account. Zero when not in the post-response wait.
+    var rcrCooldownRemaining: Int = 0
     var rcrAwaitingNavigation: Bool = false
     /// Per-attempt watchdog: fires when a navigation or the post-submit
     /// observation produces no page state within the timeout (dead page,

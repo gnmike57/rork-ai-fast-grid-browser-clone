@@ -15,6 +15,7 @@ struct EditAIProviderView: View {
     @State private var isFetchingModels: Bool = false
     @State private var modelFetchError: String?
     @State private var showDeleteConfirm: Bool = false
+    @State private var keyOperationError: String?
 
     var body: some View {
         Form {
@@ -55,10 +56,13 @@ struct EditAIProviderView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     Button("Add") {
-                        guard LLMKeyVault.shared.setKey(newKey, providerID: config.id, slot: config.keyCount) else { return }
-                        config.keyCount += 1
-                        newKey = ""
-                        persist()
+                        if LLMKeyVault.shared.setKey(newKey, providerID: config.id, slot: config.keyCount) {
+                            config.keyCount += 1
+                            newKey = ""
+                            persist()
+                        } else {
+                            keyOperationError = "Couldn't store the new key in the Keychain. It was not added."
+                        }
                     }
                     .disabled(newKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -128,6 +132,17 @@ struct EditAIProviderView: View {
         .navigationTitle(config.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear(perform: persist)
+        .alert(
+            "Keychain error",
+            isPresented: Binding(
+                get: { keyOperationError != nil },
+                set: { if !$0 { keyOperationError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(keyOperationError ?? "")
+        }
         .confirmationDialog(
             "Delete \"\(config.displayName)\" and all of its keys?",
             isPresented: $showDeleteConfirm,
@@ -154,17 +169,49 @@ struct EditAIProviderView: View {
     }
 
     private func deleteKeys(at offsets: IndexSet) {
-        // Read surviving keys first, then rewrite slots 0..<n so numbering
-        // stays dense (rotation assumes contiguous slots).
+        // Two-phase rewrite so a failed Keychain write can never destroy a
+        // surviving key. Phase 1 stages survivors in high reserve slots;
+        // phase 2 rewrites dense slots 0..<n from the reserves. Rotation
+        // assumes contiguous slots, so numbering must stay dense.
         var surviving: [String] = []
         for slot in 0..<config.keyCount where !offsets.contains(slot) {
             if let key = LLMKeyVault.shared.key(providerID: config.id, slot: slot) {
                 surviving.append(key)
             }
         }
+
+        // Phase 1: stage reserves. Nothing has been deleted yet, so a
+        // failure here leaves the originals untouched.
+        let reserveBase = 10_000
+        for (index, key) in surviving.enumerated() {
+            guard LLMKeyVault.shared.setKey(key, providerID: config.id, slot: reserveBase + index) else {
+                keyOperationError = "Couldn't rewrite the key slots safely. Your keys were not changed."
+                return
+            }
+        }
+
+        // Phase 2: replace originals with the dense rewrite.
         LLMKeyVault.shared.deleteAllKeys(providerID: config.id)
         for (index, key) in surviving.enumerated() {
-            _ = LLMKeyVault.shared.setKey(key, providerID: config.id, slot: index)
+            guard LLMKeyVault.shared.setKey(key, providerID: config.id, slot: index) else {
+                // Roll back from the reserves; reserves still hold every key.
+                LLMKeyVault.shared.deleteAllKeys(providerID: config.id)
+                var restored = true
+                for (originalSlot, key) in surviving.enumerated() {
+                    restored = restored && LLMKeyVault.shared.setKey(key, providerID: config.id, slot: originalSlot)
+                }
+                if restored {
+                    keyOperationError = "Couldn't rewrite the key slots safely. Your keys were restored unchanged."
+                } else {
+                    keyOperationError = "A keychain error interrupted key cleanup — please re-check this provider's keys and re-add any that are missing."
+                }
+                return
+            }
+        }
+
+        // Phase 3: only now drop the reserves and adopt the new count.
+        for index in 0..<surviving.count {
+            LLMKeyVault.shared.deleteKey(providerID: config.id, slot: reserveBase + index)
         }
         config.keyCount = surviving.count
         config.rotationIndex = 0

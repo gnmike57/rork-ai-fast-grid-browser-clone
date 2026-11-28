@@ -55,21 +55,27 @@ class VaultViewModel {
         selectedIDs.removeAll()
     }
 
-    /// Deletes a credential and its Keychain payload. A missing Keychain item
-    /// is treated as already deleted; other Keychain or persistence errors keep
-    /// the model row visible so the caller can report the failure.
+    /// Deletes a credential and its Keychain payload, all or nothing.
+    ///
+    /// The secret is backed up first (an unreadable secret aborts, since it
+    /// could not be put back), then deleted, then the row deletion is saved.
+    /// If that save fails the row is rolled back and the backup is restored,
+    /// so a failure never leaves a row without its passwords.
     @discardableResult
     func deleteCredential(_ credential: Credential, context: ModelContext) -> Bool {
-        let keychainResult = KeychainService.shared.deletePasswordResult(for: credential.id)
-        guard keychainResult.isSuccessful else { return false }
+        let keychain = KeychainService.shared
+        let id = credential.id
+        guard let backup = keychain.readPasswords(for: id).conclusivePasswords else { return false }
+        guard keychain.deletePasswordResult(for: id).isSuccessful else { return false }
 
         context.delete(credential)
         do {
             try context.save()
-            selectedIDs.remove(credential.id)
+            selectedIDs.remove(id)
             return true
         } catch {
             context.rollback()
+            if !backup.isEmpty { keychain.restore(backup, for: id) }
             return false
         }
     }
@@ -94,13 +100,20 @@ class VaultViewModel {
         /// SwiftData rows were left in place (see `bulkDelete`) so the caller
         /// can surface the inconsistency instead of silently orphaning them.
         let failedCredentialIDs: [String]
+        /// False when the exclude list itself could not be saved; nothing was
+        /// deleted in that case.
+        var exclusionSaved: Bool = true
     }
 
     /// Move the given credentials to the exclude list: their canonical domains
     /// are added to `ExcludedDomain` (deduped) and the credentials + keychain
-    /// entries are removed. The domain side is honored even when individual
-    /// credentials fail to delete, so the user's intent to stop autofill on
-    /// those domains still takes effect.
+    /// entries are removed.
+    ///
+    /// The exclude list is saved first and on its own, so a later credential
+    /// deletion that fails and rolls back cannot undo it. If the exclude list
+    /// cannot be saved, nothing is deleted. The domain side is honored even
+    /// when individual credentials fail to delete, so the user's intent to
+    /// stop autofill on those domains still takes effect.
     @discardableResult
     func bulkMoveToExcludeList(_ credentials: [Credential], context: ModelContext) -> BulkMoveResult {
         let domains = Set(credentials.map { ExcludedDomain.canonicalize($0.domain) })
@@ -110,10 +123,19 @@ class VaultViewModel {
                 count += 1
             }
         }
-        let failed = bulkDelete(credentials, context: context)
-        if credentials.isEmpty {
-            try? context.save()
+        if context.hasChanges {
+            do {
+                try context.save()
+            } catch {
+                context.rollback()
+                return BulkMoveResult(
+                    domainsAdded: 0,
+                    failedCredentialIDs: credentials.map(\.id),
+                    exclusionSaved: false
+                )
+            }
         }
+        let failed = bulkDelete(credentials, context: context)
         return BulkMoveResult(domainsAdded: domainsAdded, failedCredentialIDs: failed)
     }
 

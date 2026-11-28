@@ -12,6 +12,7 @@ import Foundation
 import SwiftData
 @testable import FastBrowserv4
 
+@MainActor
 struct AuditFixTests2 {
 
     // MARK: - Origin gate (rcrObserver message forgery defense)

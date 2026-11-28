@@ -51,14 +51,26 @@ nonisolated final class LLMKeyVault: Sendable {
     /// Removes every key slot for a provider (called before row deletion, so
     /// no orphan keys are left in the Keychain).
     func deleteAllKeys(providerID: String) {
-        // Slots are numbered; delete generously past the stored count.
-        for slot in 0..<32 {
-            let query: [String: Any] = [
+        // Match by account-name prefix rather than a fixed slot cap, so no
+        // slot is ever silently skipped.
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+            kSecReturnAttributes as String: true
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let items = result as? [[String: Any]] else { return }
+        for item in items {
+            guard let account = item[kSecAttrAccount as String] as? String,
+                  account.hasPrefix("\(providerID).") else { continue }
+            let deleteQuery: [String: Any] = [
                 kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: service,
-                kSecAttrAccount as String: account(providerID: providerID, slot: slot)
+                kSecAttrAccount as String: account
             ]
-            SecItemDelete(query as CFDictionary)
+            SecItemDelete(deleteQuery as CFDictionary)
         }
     }
 

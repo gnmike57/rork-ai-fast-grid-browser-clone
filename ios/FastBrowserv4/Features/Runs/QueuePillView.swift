@@ -28,7 +28,11 @@ struct QueuePillView: View {
     var onRetry: () -> Void = {}
     /// Non-nil in grid mode — shows the per-window freeze control.
     var isFrozen: Bool = false
+    var isCaptchaFrozen: Bool = false
     var onToggleFreeze: (() -> Void)? = nil
+    /// Adjustable 1–10s post-response rotation delay.
+    var postResponseDelay: Double = SettingsKey.defaultPostResponseDelay
+    var onPostResponseDelayChange: ((Double) -> Void)? = nil
 
     @State private var showAll: Bool = false
     @State private var showCompleted: Bool = false
@@ -139,9 +143,10 @@ struct QueuePillView: View {
                 .foregroundStyle(.secondary)
             Spacer()
             Text(statusLabel)
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .foregroundStyle(isCaptchaFrozen ? Cockpit.attention : statusDotColor)
                 .textCase(.uppercase)
+                .contentTransition(.numericText())
         }
     }
 
@@ -180,6 +185,10 @@ struct QueuePillView: View {
                     .fill(Color.primary.opacity(0.05))
             )
 
+            if let onPostResponseDelayChange {
+                postResponseDelayMenu(onChange: onPostResponseDelayChange)
+            }
+
             Spacer(minLength: 0)
 
             cockpitButton(
@@ -205,14 +214,67 @@ struct QueuePillView: View {
             )
             if let onToggleFreeze {
                 cockpitButton(
-                    icon: isFrozen ? "play.slash.fill" : "snowflake",
+                    icon: isCaptchaFrozen ? "exclamationmark.shield.fill" : (isFrozen ? "play.slash.fill" : "snowflake"),
                     label: isFrozen ? "Thaw" : "Freeze",
-                    tint: .indigo,
+                    tint: isCaptchaFrozen ? Cockpit.attention : .indigo,
                     active: isFrozen,
                     action: onToggleFreeze
                 )
             }
         }
+    }
+
+    private func postResponseDelayMenu(onChange: @escaping (Double) -> Void) -> some View {
+        Menu {
+            Section("Post-Response Delay (1–10s)") {
+                Button {
+                    onChange(SettingsKey.clampedPostResponseDelay(postResponseDelay - 0.5))
+                } label: {
+                    Label("Shorter (−0.5s)", systemImage: "minus.circle")
+                }
+                .disabled(postResponseDelay <= SettingsKey.minPostResponseDelay)
+
+                Button {
+                    onChange(SettingsKey.clampedPostResponseDelay(postResponseDelay + 0.5))
+                } label: {
+                    Label("Longer (+0.5s)", systemImage: "plus.circle")
+                }
+                .disabled(postResponseDelay >= SettingsKey.maxPostResponseDelay)
+            }
+            Section("Presets") {
+                ForEach([1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 7.0, 10.0], id: \.self) { seconds in
+                    Button {
+                        onChange(seconds)
+                    } label: {
+                        HStack {
+                            Text(String(format: "%.1fs after response", seconds))
+                            if abs(postResponseDelay - seconds) < 0.05 {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "timer")
+                    .font(.system(size: 9, weight: .bold))
+                Text(String(format: "%.1fs", postResponseDelay))
+                    .font(.system(size: 9, weight: .heavy, design: .monospaced))
+            }
+            .foregroundStyle(Cockpit.attention)
+            .padding(.horizontal, 7)
+            .frame(height: 28)
+            .background(
+                Capsule()
+                    .fill(Cockpit.attention.opacity(0.14))
+                    .overlay(
+                        Capsule().stroke(Cockpit.attention.opacity(0.4), lineWidth: 1)
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(format: "Post-response delay %.1f seconds", postResponseDelay))
     }
 
     private func cockpitButton(
